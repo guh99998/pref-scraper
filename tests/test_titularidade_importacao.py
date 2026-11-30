@@ -106,7 +106,7 @@ def test_arquivo_inexistente(tmp_path):
 
 
 def test_formato_nao_suportado(tmp_path):
-    f = tmp_path / "a.csv"
+    f = tmp_path / "a.docx"
     f.write_text("x")
     with pytest.raises(PlanilhaError, match="xlsx"):
         ler_planilha(f)
@@ -163,9 +163,16 @@ def test_sem_divergencias_quando_tudo_casa(tmp_path, base):
     assert comparar(base, p) == []
 
 
-def test_lote_sem_contrato_ativo_e_sem_cliente(tmp_path, base):
+def test_lote_que_nunca_teve_contrato_e_so_um_lote_disponivel(tmp_path, base):
     p = importar(tmp_path, [contrato(unidades="QUADRA A LOTE 01")])
-    assert ("sem cliente", "A02") in tipos(comparar(base, p))
+    assert not any(lote == "A02" for _, lote in tipos(comparar(base, p)))
+
+
+def test_lote_que_tinha_contrato_e_perdeu_avisa_que_voltou_a_ficar_disponivel(tmp_path, base):
+    primeira = importar(tmp_path, [contrato(unidades="QUADRA A LOTE 01 / QUADRA A LOTE 02")])
+    base.substituir_contratos(primeira.parceiros, primeira.contratos, "x.xlsx", datetime(2026, 11, 1))
+    segunda = importar(tmp_path, [contrato(unidades="QUADRA A LOTE 01")])
+    assert ("voltou a ficar disponível", "A02") in tipos(comparar(base, segunda))
 
 
 def test_lote_do_contrato_fora_do_cadastro(tmp_path, base):

@@ -2,13 +2,13 @@
 
 import re
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 
 import pandas as pd
 
-from pref_scraper.planilha import PlanilhaError
+from pref_scraper.planilha import PlanilhaError, ler_tabela
 from pref_scraper.titularidade.base import Base, ContratoLinha, ParceiroLinha
 from pref_scraper.titularidade.lotes import extrair_lotes
 from pref_scraper.titularidade.regras import SITUACOES_ATIVAS, normalizar_nome
@@ -68,15 +68,7 @@ def texto_celula(valor) -> str:
 
 
 def _ler_aba(arquivo: Path, aba: str | int, colunas: dict[str, list[str]]) -> pd.DataFrame:
-    try:
-        df = pd.read_excel(arquivo, sheet_name=aba, dtype=object)
-    except ValueError as e:
-        if "Worksheet" in str(e) or "not found" in str(e):
-            raise PlanilhaError(f"Aba '{aba}' não encontrada em {arquivo.name}") from e
-        raise PlanilhaError(f"Não foi possível ler a aba '{aba}': {e}") from e
-    except Exception as e:
-        raise PlanilhaError(f"Não foi possível ler a planilha: {e}") from e
-
+    df = ler_tabela(arquivo, aba, dtype=object)
     por_chave = {_chave(c): c for c in df.columns}
     renomear = {}
     for canonico, variacoes in colunas.items():
@@ -111,15 +103,6 @@ def _unidade_legivel(texto: str) -> tuple[list[str], bool]:
     return lotes, legivel
 
 
-def _validar_arquivo(arquivo) -> Path:
-    arquivo = Path(arquivo)
-    if not arquivo.exists():
-        raise PlanilhaError(f"Arquivo não encontrado: {arquivo}")
-    if arquivo.suffix.lower() != ".xlsx":
-        raise PlanilhaError(f"Formato não suportado ({arquivo.suffix}): use um arquivo .xlsx")
-    return arquivo
-
-
 def _sem_repetidos(codigos: list[str], rotulo: str):
     vistos: set[str] = set()
     for c in codigos:
@@ -129,13 +112,15 @@ def _sem_repetidos(codigos: list[str], rotulo: str):
 
 
 def ler_planilha(arquivo, parceiros=None) -> PlanilhaContratos:
-    """Contratos vêm da aba Sheet1 de `arquivo`. Parceiros vêm da aba Parceiros dele ou, se
-    `parceiros` for dado, da primeira aba desse outro arquivo (exportação mais recente)."""
-    arquivo = _validar_arquivo(arquivo)
+    """Contratos vêm da aba Sheet1 de `arquivo` (ou do próprio .csv/.txt). Parceiros vêm da aba Parceiros dele
+    ou, se `parceiros` for dado, da primeira aba (ou do .csv/.txt) desse outro arquivo."""
+    arquivo = Path(arquivo)
     if parceiros is None:
+        if arquivo.suffix.lower() in (".csv", ".txt"):
+            raise PlanilhaError("Um CSV de contratos não traz os parceiros: envie também o de parceiros.")
         df_parceiros = _ler_aba(arquivo, ABA_PARCEIROS, _COLUNAS_PARCEIROS)
     else:
-        df_parceiros = _ler_aba(_validar_arquivo(parceiros), 0, _COLUNAS_PARCEIROS)
+        df_parceiros = _ler_aba(Path(parceiros), 0, _COLUNAS_PARCEIROS)
     df_contratos = _ler_aba(arquivo, ABA_CONTRATOS, _COLUNAS_CONTRATOS)
 
     _sem_repetidos([texto_celula(v) for v in df_contratos["Nº contrato"]], "contrato")
@@ -212,8 +197,10 @@ def comparar(base: Base, planilha: PlanilhaContratos) -> list[Divergencia]:
     for item in base.lotes():
         chave = (item.empreendimento, item.lote)
         novos = por_lote.get(chave, [])
-        if not novos:
-            divergencias.append(Divergencia("sem cliente", item.lote, "nenhum contrato ativo"))
+        if not novos:  # sem contrato = lote disponível para venda; só é novidade se antes tinha contrato
+            if base.contratos_do_lote(item.empreendimento, item.lote):
+                detalhe = "tinha contrato na importação anterior e agora nenhum ativo"
+                divergencias.append(Divergencia("voltou a ficar disponível", item.lote, detalhe))
             continue
         antigos = base.contratos_do_lote(item.empreendimento, item.lote)
         if antigos and len(novos) == 1:
@@ -230,8 +217,32 @@ class ResultadoImportacao:
     contratos: int
     parceiros: int
     ignorados: int
+    outros_empreendimentos: int
+    correcoes_aplicadas: int
+    correcoes_aplicadas: int
     divergencias: list[Divergencia]
     backup: Path
+
+
+def _aplicar_correcoes(base: Base, contratos: list[ContratoLinha], todos: list[ContratoLinha]):
+    """Troca o lote dos contratos que o sistema exporta errado. Devolve (contratos, quantas, avisos)."""
+    corrigidos, avisos, aplicadas = [], [], 0
+    correcoes = {c.contrato: c for c in base.correcoes()}
+    for c in contratos:
+        corr = correcoes.pop(c.numero, None)
+        if corr is None:
+            corrigidos.append(c)
+        elif c.lotes == [corr.lote]:
+            corrigidos.append(c)
+            avisos.append(Divergencia("correção desnecessária", corr.lote, f"o sistema já exporta o contrato {c.numero} no lote certo: pode remover a correção"))
+        else:
+            corrigidos.append(replace(c, lotes=[corr.lote], legivel=True))
+            aplicadas += 1
+    for numero, corr in correcoes.items():
+        existe = any(c.numero == numero for c in todos)
+        motivo = "o contrato não está ativo nesta importação" if existe else "o contrato não veio no arquivo"
+        avisos.append(Divergencia("correção sem contrato", corr.lote, f"contrato {numero}: {motivo}"))
+    return corrigidos, aplicadas, avisos
 
 
 def importar_contratos(
@@ -242,13 +253,29 @@ def importar_contratos(
     Não mexe em envios nem em consultas ao portal. Levanta PlanilhaError (mensagem pronta) sem gravar nada.
     """
     planilha = ler_planilha(arquivo, parceiros)
-    if not base.lotes():
+    lotes = base.lotes()
+    if not lotes:
         raise PlanilhaError("A base está vazia. Faça a carga inicial (migrar) antes de importar.")
-    divergencias = comparar(base, planilha)
+    # a exportação do sistema traz todos os empreendimentos da empresa: só entram os do cadastro
+    nossos = {normalizar_nome(x.empreendimento) for x in lotes}
+    do_loteamento = [c for c in planilha.contratos if normalizar_nome(c.empreendimento) in nossos]
+    if not do_loteamento:
+        nomes = ", ".join(sorted({x.empreendimento for x in lotes}))
+        raise PlanilhaError(f"Nenhum contrato do empreendimento {nomes} encontrado na planilha.")
+    fora = len(planilha.contratos) - len(do_loteamento)
+    do_loteamento, aplicadas, avisos = _aplicar_correcoes(base, do_loteamento, planilha.contratos)
+    planilha = PlanilhaContratos(planilha.parceiros, do_loteamento, planilha.ignorados)
+    divergencias = sorted([*comparar(base, planilha), *avisos], key=lambda d: (d.tipo, d.lote))
     backup = base.backup(agora)
     base.substituir_contratos(planilha.parceiros, planilha.contratos, nome_exibido, agora)
     return ResultadoImportacao(
-        len(planilha.contratos), len(planilha.parceiros), planilha.ignorados, divergencias, backup
+        contratos=len(planilha.contratos),
+        parceiros=len(planilha.parceiros),
+        ignorados=planilha.ignorados,
+        outros_empreendimentos=fora,
+        correcoes_aplicadas=aplicadas,
+        divergencias=divergencias,
+        backup=backup,
     )
 
 

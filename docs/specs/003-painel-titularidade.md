@@ -20,7 +20,7 @@ Nada sai da máquina: o painel é um servidor local, sem serviços externos.
 ## Comportamento
 - **Régua de situações:** uma faixa proporcional com todos os lotes por situação; clicar numa parte filtra a tabela.
 - **Tabela de lotes:** lote, cliente, situação, dívida vencida, enviado em (e dias), motivos/alerta. Busca por lote, cliente ou inscrição.
-- **Ações:** botões com o que acontece escrito (ex.: "Verificar no portal", "Gerar remessa dos aptos"). Durante uma tarefa, os botões ficam desativados e aparece o andamento.
+- **Ações:** botões com o que acontece escrito (ex.: "Verificar no portal", "Gerar remessa dos lotes aptos"). Durante uma tarefa, os botões ficam desativados e aparece o andamento.
 - **Remessas:** lista com data de criação, nº de lotes, link do PDF e, se ainda não entregue, formulário para registrar a entrega.
 - **Aviso de dados antigos:** mostra há quantos dias foi a última importação e, se passar de 7 dias, `Gerar` pede confirmação explícita.
 - **Erros:** mensagem em português dizendo o que houve e o que fazer; erro de um lote não derruba a tarefa.
@@ -48,4 +48,5 @@ Nada sai da máquina: o painel é um servidor local, sem serviços externos.
 | Abrir pasta | Botão que abre apenas a pasta de dados do painel no Explorer (nunca um caminho vindo da tela) |
 | Sem `titularidade.toml` | O painel abre; só `gerar` remessa é recusado com a explicação |
 | Importar/migrar | Rodam como tarefa (uma por vez), com a mesma função da CLI (`importar_contratos`) |
+| Formatos | Contratos e parceiros aceitam `.xlsx`, `.csv` e `.txt` (`;` ou `,`, UTF-8 ou Windows-1252). CSV de contratos exige o arquivo de parceiros. Só entram contratos do empreendimento já cadastrado; os demais são contados e ignorados |
 | Fora do painel | `relatorio` por caminho livre e `--base`/`--config` seguem só na CLI |

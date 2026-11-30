@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from pref_scraper.planilha import PlanilhaError
+from pref_scraper.planilha import PlanilhaError, ler_tabela
 from pref_scraper.titularidade.base import Base, LoteCadastro
 from pref_scraper.titularidade.importacao import Divergencia, texto_celula
 from pref_scraper.titularidade.lotes import completar_inscricao
@@ -26,14 +26,7 @@ class ResultadoMigracao:
 
 
 def _aba(arquivo: Path, aba: str, colunas: list[str]) -> pd.DataFrame:
-    if not arquivo.exists():
-        raise PlanilhaError(f"Arquivo não encontrado: {arquivo}")
-    try:
-        df = pd.read_excel(arquivo, sheet_name=aba, dtype=object)
-    except ValueError as e:
-        raise PlanilhaError(f"Aba '{aba}' não encontrada em {arquivo.name}") from e
-    except Exception as e:
-        raise PlanilhaError(f"Não foi possível ler a planilha {arquivo.name}: {e}") from e
+    df = ler_tabela(arquivo, aba, dtype=object)
     df.columns = [str(c).strip() for c in df.columns]
     # o nome da coluna pode vir com acento estragado; compara só o começo ("Obs:", "Enviado Prefeitura")
     achadas = {}
@@ -84,14 +77,23 @@ def _inscricao(valor, lote: str, onde: str) -> str:
 
 
 def migrar(
-    base: Base, arquivo_cadastro, arquivo_controle, empreendimento: str, agora: datetime
+    base: Base, arquivo_cadastro, arquivo_controle, empreendimento: str, agora: datetime, concluidos=None
 ) -> ResultadoMigracao:
+    """Cadastro e controle em Excel (abas Dados, Pendentes e Concluidos) ou em CSV/TXT, um arquivo por aba.
+
+    Com o controle em CSV ele vale como a aba Pendentes e `concluidos` é o arquivo da aba Concluidos.
+    """
     if base.tem_remessas() or base.lotes():
         raise PlanilhaError("A migração já foi feita nesta base (há lotes ou remessas); roda uma única vez.")
 
+    controle = Path(arquivo_controle)
+    if concluidos is None and controle.suffix.lower() in (".csv", ".txt"):
+        raise PlanilhaError("Com o controle em CSV, envie também o arquivo dos lotes concluídos.")
+    arquivo_concluidos = Path(concluidos) if concluidos is not None else controle
+
     cadastro = _aba(Path(arquivo_cadastro), "Dados", ["Lote", "Inscrição", "Matricula"])
-    pendentes = _aba(Path(arquivo_controle), "Pendentes", ["Lote", "Numero", "Enviado Prefeitura", "Obs:"])
-    concluidos = _aba(Path(arquivo_controle), "Concluidos", ["Lote", "Numero", "Enviado Prefeitura"])
+    pendentes = _aba(controle, "Pendentes", ["Lote", "Numero", "Enviado Prefeitura", "Obs:"])
+    concluidos = _aba(arquivo_concluidos, "Concluidos", ["Lote", "Numero", "Enviado Prefeitura"])
 
     resultado = ResultadoMigracao()
     lotes: dict[str, LoteCadastro] = {}

@@ -162,6 +162,7 @@ summary { cursor: pointer; font-weight: 600; min-height: var(--alvo); display: f
 
 .busca { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 12px 0; }
 .busca input { flex: 1 1 240px; width: auto; }
+.busca select { flex: 0 1 260px; width: auto; }
 .contagem { color: var(--tinta-suave); font-size: 14px; }
 
 table { width: 100%; border-collapse: collapse; }
@@ -222,7 +223,8 @@ dialog .botoes { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex
     </div>
     <div class="topo-acoes">
       <button type="button" id="abrir-pasta">Abrir pasta dos arquivos</button>
-      <button type="button" id="atualizar">Atualizar</button>
+      <span class="contagem" id="atualizado" aria-live="polite"></span>
+      <button type="button" id="atualizar" title="Só relê o que já está na base; não roda nenhuma tarefa">Recarregar a tela</button>
     </div>
   </header>
 
@@ -231,7 +233,7 @@ dialog .botoes { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex
       <button type="button" role="tab" id="aba-titularidade" aria-controls="p-titularidade" data-aba="titularidade">Titularidade</button>
       <button type="button" role="tab" id="aba-imovel" aria-controls="p-imovel" data-aba="imovel">Imóvel</button>
       <button type="button" role="tab" id="aba-planilha" aria-controls="p-planilha" data-aba="planilha">Planilhas</button>
-      <button type="button" role="tab" id="aba-dados" aria-controls="p-dados" data-aba="dados">Dados</button>
+      <button type="button" role="tab" id="aba-dados" aria-controls="p-dados" data-aba="dados" hidden>Dados</button>
     </div>
   </nav>
 
@@ -249,6 +251,16 @@ dialog .botoes { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex
   <section role="tabpanel" id="p-titularidade" aria-labelledby="aba-titularidade" hidden>
     <div class="aviso" id="aviso-importacao" hidden></div>
 
+    <section class="cartao" id="guia" hidden aria-labelledby="guia-t" style="margin-top:20px">
+      <h2 id="guia-t">Por onde começar</h2>
+      <p class="ajuda">O painel só mostra o que já foi carregado: nada roda sozinho. Para colocar os dados e rodar as tarefas:</p>
+      <ol class="passos">
+        <li><h3>Carga inicial</h3><p>Na aba <a class="link" href="#dados">Dados</a>, em <b>Carga inicial</b>, envie o cadastro dos lotes (com a inscrição) e o controle (pendentes e concluídos).</p></li>
+        <li><h3>Importar os contratos</h3><p>Ainda na aba Dados, em <b>Atualizar os contratos</b>, envie o CSV de contratos e o de parceiros.</p></li>
+        <li><h3>Verificar no portal</h3><p>Volte aqui e use o passo 1 da <b>Rotina</b>, o botão <b>Verificar</b>. Ele consulta cada lote no portal e preenche a situação.</p></li>
+      </ol>
+    </section>
+
     <section class="cartao regua-bloco" aria-labelledby="regua-t">
       <h2 class="sr" id="regua-t">Lotes por situação</h2>
       <p class="regua-titulo"><strong id="total">0</strong><span>lotes no controle. Toque numa situação para filtrar.</span></p>
@@ -261,6 +273,12 @@ dialog .botoes { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex
         <h2 id="lotes-t">Lotes</h2>
         <div class="busca">
           <input type="search" id="busca" placeholder="Buscar por lote, cliente ou inscrição" aria-label="Buscar lote">
+          <label class="sr" for="f-entrega">Entrega</label>
+          <select id="f-entrega">
+            <option value="">Entrega: todos os lotes</option>
+            <option value="entregue">Já entregues na prefeitura</option>
+            <option value="nao-entregue">Ainda não entregues</option>
+          </select>
           <span class="contagem" id="contagem" aria-live="polite"></span>
         </div>
         <div class="rolagem">
@@ -287,13 +305,13 @@ dialog .botoes { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex
               </div>
             </li>
             <li>
-              <h3>Gerar remessa dos aptos</h3>
-              <p>Consulta de novo os aptos e cria o PDF, uma página por lote.</p>
+              <h3>Gerar remessa dos lotes aptos</h3>
+              <p>Consulta de novo os lotes aptos e cria o PDF dos requerimentos, uma página por lote. <a class="link" id="modelo" href="#" target="_blank" rel="noopener">Ver o modelo do requerimento</a></p>
               <button type="button" class="primario" id="b-gerar">Gerar remessa</button>
             </li>
             <li>
               <h3>Registrar a entrega</h3>
-              <p>Informe a data em que a remessa foi entregue na prefeitura.</p>
+              <p>Depois de levar os requerimentos impressos à prefeitura, escolha a remessa e a data. Se algum lote não foi, digite o código em <b>Fora da entrega</b>. Os lotes entregues passam a mostrar a data e a situação <b>aguardando</b>.</p>
               <label for="r-remessa">Remessa</label>
               <select id="r-remessa"></select>
               <div class="linha-form" style="margin-top:10px">
@@ -307,6 +325,7 @@ dialog .botoes { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex
 
         <section class="cartao" aria-labelledby="rem-t">
           <h2 id="rem-t">Remessas</h2>
+          <p class="ajuda">Cada remessa vira um PDF em <b id="pasta-remessas"></b>.</p>
           <div id="remessas"></div>
           <a class="botao" id="baixar" href="#" download style="margin-top:12px">Baixar relatório Excel</a>
         </section>
@@ -333,9 +352,9 @@ dialog .botoes { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex
   <section role="tabpanel" id="p-planilha" aria-labelledby="aba-planilha" hidden>
     <div class="cartao" style="margin-top:20px">
       <h2>Consultar várias inscrições</h2>
-      <p class="ajuda">Envie uma planilha do Excel (.xlsx) com uma coluna de inscrições. O painel consulta uma por uma; uma falha não interrompe as demais.</p>
+      <p class="ajuda">Envie uma planilha do Excel (.xlsx) ou um CSV com uma coluna de inscrições. O painel consulta uma por uma; uma falha não interrompe as demais.</p>
       <label for="p-arquivo">Planilha</label>
-      <input id="p-arquivo" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+      <input id="p-arquivo" type="file" accept=".xlsx,.csv,.txt">
       <p class="estado-envio" id="p-estado" aria-live="polite"></p>
       <div id="p-opcoes" hidden>
         <label for="p-coluna">Coluna das inscrições</label>
@@ -355,31 +374,46 @@ dialog .botoes { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex
     <div class="colunas-2" style="margin-top:20px">
       <div class="cartao">
         <h2>Atualizar os contratos</h2>
-        <p class="ajuda">Sempre que tiver dados novos do sistema da empresa, envie aqui o Excel (abas <b>Sheet1</b> e <b>Parceiros</b>). Os contratos e parceiros são trocados; envios e consultas ao portal são mantidos. Antes, o painel guarda uma cópia de segurança da base.</p>
+        <p class="ajuda">Sempre que tiver dados novos do sistema da empresa, envie aqui o arquivo de contratos: o Excel (abas <b>Sheet1</b> e <b>Parceiros</b>) ou o CSV exportado (<b>.csv</b> ou <b>.txt</b>, separado por ponto e vírgula). O CSV não traz os parceiros: envie também o arquivo de parceiros. Contratos de outros empreendimentos são ignorados. Os contratos e parceiros são trocados; envios e consultas ao portal são mantidos, e a base guarda antes uma cópia de segurança.</p>
         <p class="estado-envio" id="d-ultima"></p>
-        <label for="d-contratos">Excel do sistema (.xlsx)</label>
-        <input id="d-contratos" type="file" accept=".xlsx">
+        <label for="d-contratos">Contratos do sistema (.xlsx, .csv ou .txt)</label>
+        <input id="d-contratos" type="file" accept=".xlsx,.csv,.txt">
         <p class="estado-envio" id="d-contratos-estado" aria-live="polite"></p>
-        <label for="d-parceiros">Parceiros mais recentes (opcional)</label>
-        <input id="d-parceiros" type="file" accept=".xlsx">
+        <label for="d-parceiros">Parceiros (obrigatório com CSV; opcional com Excel)</label>
+        <input id="d-parceiros" type="file" accept=".xlsx,.csv,.txt">
         <p class="estado-envio" id="d-parceiros-estado" aria-live="polite"></p>
         <div class="acoes"><button type="button" class="primario" id="b-importar" disabled>Importar contratos</button></div>
       </div>
 
       <div class="cartao">
         <h2>Carga inicial</h2>
-        <p class="ajuda" id="d-carga-ajuda">Só na primeira vez: lê as planilhas atuais (lotes, inscrições, envios, datas e observações) e cria a base. Depois dela, use apenas a importação de contratos.</p>
-        <label for="d-cadastro">Planilha com a aba Dados (lote e inscrição)</label>
-        <input id="d-cadastro" type="file" accept=".xlsx">
+        <p class="ajuda" id="d-carga-ajuda">Só na primeira vez: lê as planilhas (Excel ou CSV) atuais (lotes, inscrições, envios, datas e observações) e cria a base. Depois dela, use apenas a importação de contratos.</p>
+        <label for="d-cadastro">Cadastro dos lotes: lote e inscrição (aba Dados, ou CSV)</label>
+        <input id="d-cadastro" type="file" accept=".xlsx,.csv,.txt">
         <p class="estado-envio" id="d-cadastro-estado" aria-live="polite"></p>
-        <label for="d-controle">Planilha de controle (abas Pendentes e Concluidos)</label>
-        <input id="d-controle" type="file" accept=".xlsx">
+        <label for="d-controle">Controle: Excel com as abas Pendentes e Concluidos, ou o CSV dos pendentes</label>
+        <input id="d-controle" type="file" accept=".xlsx,.csv,.txt">
         <p class="estado-envio" id="d-controle-estado" aria-live="polite"></p>
+        <label for="d-concluidos">CSV dos concluídos (só se o controle for CSV)</label>
+        <input id="d-concluidos" type="file" accept=".xlsx,.csv,.txt">
+        <p class="estado-envio" id="d-concluidos-estado" aria-live="polite"></p>
         <label for="d-empreendimento">Nome do empreendimento no sistema</label>
         <input id="d-empreendimento" type="text" value="Jardim dos Lagos">
         <div class="acoes"><button type="button" class="primario" id="b-migrar" disabled>Fazer a carga inicial</button></div>
       </div>
     </div>
+    <div class="cartao" style="margin-top:20px">
+      <h2>Correções de lote</h2>
+      <p class="ajuda">Quando o sistema da empresa exporta o lote errado num contrato, informe aqui o lote certo. A correção vale em toda importação, até você removê-la.</p>
+      <div class="linha-form">
+        <div><label for="c-contrato">Número do contrato</label><input id="c-contrato" type="text" inputmode="numeric" autocomplete="off" placeholder="11016"></div>
+        <div><label for="c-lote">Lote certo</label><input id="c-lote" type="text" autocomplete="off" autocapitalize="characters" placeholder="J16"></div>
+        <div style="flex-basis:240px"><label for="c-motivo">Motivo (opcional)</label><input id="c-motivo" type="text" autocomplete="off" placeholder="o sistema exporta J26"></div>
+        <button type="button" class="primario" id="b-correcao">Salvar correção</button>
+      </div>
+      <div id="correcoes" style="margin-top:12px"></div>
+    </div>
+
     <div class="cartao" style="margin-top:20px">
       <h2>Onde ficam os arquivos</h2>
       <p class="ajuda">A base, os PDFs, as remessas e os resultados ficam só neste computador, nesta pasta:</p>
@@ -404,9 +438,9 @@ const TOKEN = new URLSearchParams(location.search).get("t") || "";
 const COR = {
   "apto": "var(--apto)", "concluído": "var(--concluido)", "vencido": "var(--vencido)",
   "revisão": "var(--revisao)", "aguardando": "var(--aguardando)",
-  "não verificado": "var(--nao-verificado)", "sem cliente": "var(--sem-cliente)",
+  "não verificado": "var(--nao-verificado)", "disponível": "var(--sem-cliente)",
 };
-const ORDEM = ["apto", "vencido", "aguardando", "revisão", "não verificado", "sem cliente", "concluído"];
+const ORDEM = ["apto", "vencido", "aguardando", "revisão", "não verificado", "disponível", "concluído"];
 const ABAS = ["titularidade", "imovel", "planilha", "dados"];
 const NOMES = {
   verificar: "Verificação no portal", gerar: "Geração da remessa", imovel: "Consulta do imóvel",
@@ -416,7 +450,7 @@ const NOMES = {
 const $ = (id) => document.getElementById(id);
 let estado = null, assinaturaEstado = "", assinaturaTarefa = "";
 let filtro = null, temporizador = null, aba = "titularidade", dispensada = "";
-const envios = { planilha: null, contratos: null, parceiros: null, cadastro: null, controle: null };
+const envios = { planilha: null, contratos: null, parceiros: null, cadastro: null, controle: null, concluidos: null };
 
 function el(tag, attrs, ...filhos) {
   const e = document.createElement(tag);
@@ -448,7 +482,7 @@ async function api(caminho, opcoes = {}) {
 
 /* ---------- abas ---------- */
 function irPara(nome, foco) {
-  if (!ABAS.includes(nome)) nome = "titularidade";
+  if (!ABAS.includes(nome) || (nome === "dados" && !(estado && estado.admin))) nome = "titularidade";
   aba = nome;
   for (const n of ABAS) {
     const ativa = n === nome, botao = $("aba-" + n);
@@ -496,9 +530,10 @@ function desenharRegua() {
 function alternarFiltro(s) { filtro = filtro === s ? null : s; desenharRegua(); desenharTabela(); }
 
 function desenharTabela() {
-  const termo = $("busca").value.trim().toLowerCase();
+  const termo = $("busca").value.trim().toLowerCase(), entrega = $("f-entrega").value;
   const linhas = estado.lotes.filter((l) =>
     (!filtro || l.situacao === filtro) &&
+    (!entrega || (entrega === "entregue" ? !!l.enviado_em : !l.enviado_em)) &&
     (!termo || [l.lote, l.cliente, l.inscricao, l.proprietario].join(" ").toLowerCase().includes(termo)));
   const corpo = $("corpo");
   corpo.replaceChildren();
@@ -519,7 +554,8 @@ function desenharTabela() {
   const vazio = $("vazio");
   vazio.replaceChildren();
   if (estado.total === 0) {
-    vazio.append("A base está vazia. Faça a carga inicial na aba ", el("a", { href: "#dados", class: "link" }, "Dados"), ".");
+    if (estado.admin) vazio.append("A base está vazia. Faça a carga inicial na aba ", el("a", { href: "#dados", class: "link" }, "Dados"), ".");
+    else vazio.append("A base está vazia. Peça ao administrador para carregar os dados.");
   } else if (linhas.length === 0) vazio.textContent = "Nenhum lote com esse filtro ou busca.";
   vazio.hidden = linhas.length !== 0;
 }
@@ -530,15 +566,26 @@ function desenharRemessas() {
   if (!estado.remessas.length) lista.append(el("p", { class: "ajuda" }, "Nenhuma remessa ainda. Gere uma no passo 2."));
   for (const r of estado.remessas) {
     const pdf = r.pdf ? el("a", { class: "link", href: `/remessa/${r.id}.pdf?t=${encodeURIComponent(TOKEN)}`, target: "_blank", rel: "noopener" }, "Abrir PDF") : el("span", { class: "estado" }, "PDF não encontrado");
+    const quais = el("details", { style: "flex-basis:100%;margin-top:4px;padding-top:4px" },
+      el("summary", {}, "Ver os lotes"),
+      el("ul", { class: "mensagens", style: "max-height:200px" }, ...r.itens.map((i) => el("li", {}, `${i.lote}: ${i.estado}`))));
     lista.append(el("div", { class: "remessa" },
       el("span", {}, el("b", {}, `Remessa ${r.id}`), ` · ${plural(r.lotes, "lote", "lotes")}`), pdf,
-      el("span", { class: "estado" }, `Gerada em ${data(r.criada_em)}. ${r.entregue_em ? `Entregue em ${data(r.entregue_em)}.` : "Ainda não entregue."}`)));
+      el("span", { class: "estado" }, `Gerada em ${data(r.criada_em)}. ${r.entregue_em ? `Entregue em ${data(r.entregue_em)}.` : "Ainda não entregue."}`),
+      quais));
     if (!r.entregue_em) select.append(el("option", { value: r.id }, `Remessa ${r.id} (${plural(r.lotes, "lote", "lotes")})`));
   }
   if (!select.options.length) select.append(el("option", { value: "" }, "Nenhuma remessa aguardando entrega"));
   if ([...select.options].some((o) => o.value === anterior)) select.value = anterior;
 }
 
+function desenharAcesso() {
+  $("aba-dados").hidden = !estado.admin;
+  if (!estado.admin && aba === "dados") irPara("titularidade");
+}
+function desenharGuia() {
+  $("guia").hidden = !(estado.admin && (estado.total === 0 || !estado.importacao || estado.lotes.every((l) => !l.consultado_em)));
+}
 function desenharAvisos() {
   const imp = estado.importacao, aviso = $("aviso-importacao");
   aviso.replaceChildren();
@@ -546,9 +593,13 @@ function desenharAvisos() {
   if (!estado.empresa_configurada) {
     texto = ["Faltam os dados da empresa para gerar o requerimento (arquivo titularidade.toml). ", estado.config_erro || ""];
   } else if (estado.total === 0) texto = null;
-  else if (!imp) texto = ["Faltam os contratos. Envie o Excel na aba ", el("a", { href: "#dados" }, "Dados"), "."];
+  else if (!imp) texto = estado.admin
+    ? ["Faltam os contratos. Envie o Excel na aba ", el("a", { href: "#dados" }, "Dados"), "."]
+    : ["Faltam os contratos. Peça ao administrador para importá-los."];
   else if (imp.dias > estado.limite_dias_dados_antigos) {
-    texto = [`Os contratos foram importados há ${imp.dias} dias. Atualize na aba `, el("a", { href: "#dados" }, "Dados"), " antes de gerar remessas."];
+    texto = estado.admin
+      ? [`Os contratos foram importados há ${imp.dias} dias. Atualize na aba `, el("a", { href: "#dados" }, "Dados"), " antes de gerar remessas."]
+      : [`Os contratos foram importados há ${imp.dias} dias. Peça ao administrador para atualizá-los antes de gerar remessas.`];
   }
   if (texto) aviso.append(...texto);
   aviso.hidden = !texto;
@@ -628,7 +679,7 @@ function desenharResultado(t) {
     caixa.append(el("div", { class: "rolagem curta", style: "margin-top:12px" }, el("table", { class: "tabela-resp" },
       el("thead", {}, el("tr", {}, ...["Inscrição", "Proprietário", "Quadra / Lote", "Dívida vencida"].map((h) => el("th", {}, h)))), corpo)));
   } else if (t.nome === "importar" || t.nome === "migrar") {
-    if (t.nome === "importar") caixa.append(el("p", { class: "ajuda" }, `Cópia de segurança da base: ${r.backup}. ${r.ignorados} contratos ficaram fora das situações elegíveis.`));
+    if (t.nome === "importar") caixa.append(el("p", { class: "ajuda" }, `Cópia de segurança da base: ${r.backup}. ${plural(r.ignorados, "contrato ficou", "contratos ficaram")} fora das situações elegíveis e ${plural(r.outros_empreendimentos, "contrato é", "contratos são")} de outros empreendimentos (ignorados). ${plural(r.correcoes_aplicadas, "correção de lote aplicada", "correções de lote aplicadas")}.`));
     const grupos = new Map();
     for (const d of r.divergencias) { if (!grupos.has(d.tipo)) grupos.set(d.tipo, []); grupos.get(d.tipo).push(d); }
     if (!grupos.size) caixa.append(el("p", {}, "Nenhuma divergência: tudo bate com o cadastro."));
@@ -638,6 +689,7 @@ function desenharResultado(t) {
     }
   } else if (t.nome === "gerar" && r.remessa != null) {
     caixa.append(el("a", { class: "botao primario", href: `/remessa/${r.remessa}.pdf?t=${encodeURIComponent(TOKEN)}`, target: "_blank", rel: "noopener" }, `Abrir o PDF da remessa ${r.remessa}`));
+    caixa.append(el("p", { class: "ajuda", style: "margin-top:10px" }, `Arquivo salvo em ${estado.pasta_remessas}`));
   }
 }
 function desenharTarefa() {
@@ -681,7 +733,21 @@ function atualizarBotoes() {
   $("b-migrar").disabled = !parado || !(envios.cadastro && envios.controle);
 }
 
+function desenharCorrecoes() {
+  const caixa = $("correcoes");
+  caixa.replaceChildren();
+  if (!estado.correcoes.length) { caixa.append(el("p", { class: "ajuda" }, "Nenhuma correção cadastrada.")); return; }
+  for (const c of estado.correcoes) {
+    const remover = el("button", { type: "button" }, "Remover");
+    remover.addEventListener("click", () => acao("/api/correcao/remover", { contrato: c.contrato }));
+    caixa.append(el("div", { class: "remessa" },
+      el("span", {}, el("b", {}, `Contrato ${c.contrato}`), ` vale no lote ${c.lote}`),
+      remover,
+      c.motivo ? el("span", { class: "estado" }, c.motivo) : ""));
+  }
+}
 function desenharDados() {
+  desenharCorrecoes();
   const imp = estado.importacao;
   $("d-ultima").textContent = imp
     ? `Última importação: ${data(imp.data)} (${imp.dias === 0 ? "hoje" : "há " + plural(imp.dias, "dia", "dias")}), arquivo ${imp.arquivo}.`
@@ -689,16 +755,18 @@ function desenharDados() {
   $("d-pasta").textContent = estado.saida;
   $("d-carga-ajuda").textContent = estado.total > 0
     ? "A base já tem lotes: esta carga só serve na primeira vez e será recusada se já foi feita."
-    : "Primeiro passo: lê as planilhas atuais (lotes, inscrições, envios, datas e observações) e cria a base. Depois dela, use a importação de contratos.";
+    : "Primeiro passo: lê as planilhas (Excel ou CSV) atuais (lotes, inscrições, envios, datas e observações) e cria a base. Depois dela, use a importação de contratos.";
 }
 
 function desenhar() {
-  desenharAvisos(); desenharRegua(); desenharTabela(); desenharRemessas(); desenharDados(); montarDocumentos();
+  desenharAcesso(); desenharGuia(); desenharAvisos(); desenharRegua(); desenharTabela(); desenharRemessas(); desenharDados(); montarDocumentos();
   $("baixar").href = `/api/relatorio.xlsx?t=${encodeURIComponent(TOKEN)}`;
+  $("modelo").href = `/api/modelo-requerimento.pdf?t=${encodeURIComponent(TOKEN)}`;
+  $("pasta-remessas").textContent = estado.pasta_remessas;
 }
 
 /* ---------- dados e ações ---------- */
-async function atualizar() {
+async function atualizar(manual) {
   try {
     const novo = await api("/api/estado");
     const assinatura = JSON.stringify({ ...novo, tarefa: null });
@@ -707,6 +775,7 @@ async function atualizar() {
     const antes = estado && estado.tarefa;
     estado = novo;
     mostrarErro("");
+    if (manual === true) $("atualizado").textContent = `Atualizado às ${new Date().toLocaleTimeString("pt-BR")}`;
     if (mudou) desenhar();
     desenharTarefa();
     atualizarBotoes();
@@ -758,7 +827,7 @@ async function enviarPlanilha(input, chave, estadoId, aoPronto) {
   atualizarBotoes();
 }
 function limparEnvios(...chaves) {
-  const ids = { planilha: ["p-arquivo", "p-estado"], contratos: ["d-contratos", "d-contratos-estado"], parceiros: ["d-parceiros", "d-parceiros-estado"], cadastro: ["d-cadastro", "d-cadastro-estado"], controle: ["d-controle", "d-controle-estado"] };
+  const ids = { planilha: ["p-arquivo", "p-estado"], contratos: ["d-contratos", "d-contratos-estado"], parceiros: ["d-parceiros", "d-parceiros-estado"], cadastro: ["d-cadastro", "d-cadastro-estado"], controle: ["d-controle", "d-controle-estado"], concluidos: ["d-concluidos", "d-concluidos-estado"] };
   for (const c of chaves) { envios[c] = null; $(ids[c][0]).value = ""; $(ids[c][1]).textContent = ""; }
   if (chaves.includes("planilha")) $("p-opcoes").hidden = true;
   atualizarBotoes();
@@ -776,6 +845,7 @@ $("d-contratos").addEventListener("change", (ev) => enviarPlanilha(ev.target, "c
 $("d-parceiros").addEventListener("change", (ev) => enviarPlanilha(ev.target, "parceiros", "d-parceiros-estado"));
 $("d-cadastro").addEventListener("change", (ev) => enviarPlanilha(ev.target, "cadastro", "d-cadastro-estado"));
 $("d-controle").addEventListener("change", (ev) => enviarPlanilha(ev.target, "controle", "d-controle-estado"));
+$("d-concluidos").addEventListener("change", (ev) => enviarPlanilha(ev.target, "concluidos", "d-concluidos-estado"));
 for (const r of document.querySelectorAll("input[name=p-modo]")) {
   r.addEventListener("change", () => { $("p-docs").hidden = document.querySelector("input[name=p-modo]:checked").value !== "documentos"; });
 }
@@ -821,19 +891,27 @@ $("b-importar").addEventListener("click", async () => {
   if (r) limparEnvios("contratos", "parceiros");
 });
 $("b-migrar").addEventListener("click", async () => {
-  const ok = await confirmar("Fazer a carga inicial?", "Isso cria a base a partir das duas planilhas. Só deve ser feito uma vez.");
+  const ok = await confirmar("Fazer a carga inicial?", "Isso cria a base a partir das planilhas escolhidas. Só deve ser feito uma vez.");
   if (!ok) return;
-  const r = await acao("/api/migrar", { cadastro: envios.cadastro, controle: envios.controle, empreendimento: $("d-empreendimento").value });
-  if (r) limparEnvios("cadastro", "controle");
+  const r = await acao("/api/migrar", { cadastro: envios.cadastro, controle: envios.controle, concluidos: envios.concluidos, empreendimento: $("d-empreendimento").value });
+  if (r) limparEnvios("cadastro", "controle", "concluidos");
 });
 for (const id of ["abrir-pasta", "abrir-pasta-2"]) $(id).addEventListener("click", () => acao("/api/abrir-pasta"));
+$("b-correcao").addEventListener("click", async () => {
+  const r = await acao("/api/correcao", { contrato: $("c-contrato").value, lote: $("c-lote").value, motivo: $("c-motivo").value });
+  if (r) {
+    for (const id of ["c-contrato", "c-lote", "c-motivo"]) $(id).value = "";
+    mostrarErro(`Contrato ${r.contrato} agora vale no lote ${r.lote}. Vale em toda importação.`, "ok");
+  }
+});
 $("t-fechar").addEventListener("click", () => {
   const t = estado.tarefa;
   dispensada = JSON.stringify([t.nome, t.situacao, t.feitos, t.total, t.mensagens.length, t.erro]);
   $("tarefa").hidden = true;
 });
-$("atualizar").addEventListener("click", atualizar);
+$("atualizar").addEventListener("click", () => atualizar(true));
 $("busca").addEventListener("input", () => estado && desenharTabela());
+$("f-entrega").addEventListener("change", () => estado && desenharTabela());
 $("r-remessa").addEventListener("change", atualizarBotoes);
 window.addEventListener("hashchange", () => irPara(location.hash.slice(1)));
 document.addEventListener("click", (ev) => {

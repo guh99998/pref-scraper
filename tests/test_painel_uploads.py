@@ -34,7 +34,7 @@ def test_o_nome_enviado_nunca_vira_caminho_no_disco(envios):
 
 def test_so_aceita_xlsx(envios):
     with pytest.raises(EnvioInvalidoError, match="xlsx"):
-        envios.guardar("dados.csv", b"x")
+        envios.guardar("dados.docx", b"x")
 
 
 def test_recusa_arquivo_vazio_e_grande_demais(envios):

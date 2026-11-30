@@ -13,7 +13,7 @@ class Situacao(Enum):
     NAO_VERIFICADO = "não verificado"
     CONCLUIDO = "concluído"
     REVISAO = "revisão"
-    SEM_CLIENTE = "sem cliente"
+    DISPONIVEL = "disponível"
     AGUARDANDO = "aguardando"
     VENCIDO = "vencido"
     APTO = "apto"
@@ -140,7 +140,7 @@ def classificar(
 
     # 5
     if not ativos:
-        return Classificacao(Situacao.SEM_CLIENTE)
+        return Classificacao(Situacao.DISPONIVEL)
     contrato = ativos[0]
 
     # 6

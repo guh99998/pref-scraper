@@ -149,15 +149,15 @@ def test_4_cliente_mudou_depois_do_envio_e_revisao():
 
 
 def test_5_sem_contrato_ativo_e_dono_empresa_e_sem_cliente():
-    assert cls(contratos=[]).situacao is Situacao.SEM_CLIENTE
+    assert cls(contratos=[]).situacao is Situacao.DISPONIVEL
 
 
 def test_5_contrato_distratado_nao_conta_como_ativo():
-    assert cls(contratos=[contrato("Distrato")]).situacao is Situacao.SEM_CLIENTE
+    assert cls(contratos=[contrato("Distrato")]).situacao is Situacao.DISPONIVEL
 
 
 def test_5_contrato_cancelado_nao_conta_como_ativo():
-    assert cls(contratos=[contrato("Cancelado")]).situacao is Situacao.SEM_CLIENTE
+    assert cls(contratos=[contrato("Cancelado")]).situacao is Situacao.DISPONIVEL
 
 
 def test_6_escriturado_e_revisao():

@@ -20,7 +20,7 @@ CABECALHO = [
 
 ORDEM = [
     Situacao.APTO, Situacao.VENCIDO, Situacao.AGUARDANDO, Situacao.REVISAO,
-    Situacao.NAO_VERIFICADO, Situacao.SEM_CLIENTE, Situacao.CONCLUIDO,
+    Situacao.NAO_VERIFICADO, Situacao.DISPONIVEL, Situacao.CONCLUIDO,
 ]  # fmt: skip
 
 

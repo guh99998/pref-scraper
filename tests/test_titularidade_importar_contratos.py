@@ -27,7 +27,7 @@ def test_importa_grava_contratos_e_devolve_divergencias_e_backup(base, tmp_path)
     xlsx_contratos(arquivo)
     r = importar_contratos(base, arquivo, None, "colado.xlsx", AGORA)
     assert (r.contratos, r.parceiros) == (1, 1)
-    assert any(d.tipo == "sem cliente" and d.lote == "A02" for d in r.divergencias)
+    assert not any(d.lote == "A02" for d in r.divergencias)
     assert r.backup.exists() and r.backup.suffix == ".bak"
     assert base.ultima_importacao().arquivo == "colado.xlsx"  # o nome mostrado, não o do arquivo temporário
 

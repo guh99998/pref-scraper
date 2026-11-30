@@ -124,7 +124,7 @@ class Servico:
         aceitar_dados_antigos: bool = False,
         ao_consultar: Callable[[LoteCadastro, bool, str], None] | None = None,
     ) -> ResultadoGeracao:
-        """Reconsulta os aptos no portal e cria remessa + PDF só com quem continua apto agora.
+        """Reconsulta os lotes aptos no portal e cria remessa + PDF só com os que continuam aptos agora.
 
         O requerimento declara o imóvel sem dívidas "até a presente data": uma consulta de dias
         anteriores nunca basta, e erro na reconsulta deixa o lote de fora.

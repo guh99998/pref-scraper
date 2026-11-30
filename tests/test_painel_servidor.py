@@ -21,6 +21,7 @@ EMPRESA = Empresa(
 )
 INS = {"A01": "0001000000000011", "A02": "0001000000000022", "A03": "0001000000000033"}
 TOKEN = "token-de-teste"
+NL = chr(10)
 
 
 class PortalFalso:
@@ -73,7 +74,7 @@ def ambiente(tmp_path):
         portais.append(portal)
         return portal
 
-    painel = Painel(caminho, EMPRESA, fabrica, tmp_path / "remessas", TOKEN)
+    painel = Painel(caminho, EMPRESA, fabrica, tmp_path / "remessas", TOKEN, admin=True)
     servidor = criar_servidor(painel, 0)
     thread = threading.Thread(target=servidor.serve_forever, daemon=True)
     thread.start()
@@ -215,7 +216,7 @@ def test_verificar_roda_em_segundo_plano_e_grava(ambiente):
     assert estado["tarefa"]["situacao"] == "concluida"
     assert (estado["tarefa"]["feitos"], estado["tarefa"]["total"]) == (3, 3)
     assert estado["tarefa"]["resultado"]["ok"] == 3
-    assert {x["situacao"] for x in estado["lotes"]} == {"apto", "sem cliente"}
+    assert {x["situacao"] for x in estado["lotes"]} == {"apto", "disponível"}
 
 
 def test_verificar_com_limite(ambiente):
@@ -414,7 +415,7 @@ def test_upload_devolve_id_nome_e_colunas(ambiente, tmp_path):
 
 
 def test_upload_recusa_outro_formato_e_arquivo_quebrado(ambiente):
-    r, corpo = enviar(ambiente[1], "dados.csv", b"a;b")
+    r, corpo = enviar(ambiente[1], "dados.docx", b"a;b")
     assert r.status == 422 and "xlsx" in json_de(corpo)["erro"]
     r, corpo = enviar(ambiente[1], "quebrada.xlsx", b"nao e excel")
     assert r.status == 422 and "planilha" in json_de(corpo)["erro"].lower()
@@ -515,7 +516,7 @@ def test_migrar_e_importar_pela_tela(tmp_path):
         painel.tarefas.aguardar(10)
         resultado = estado_de(servidor)["tarefa"]["resultado"]
         assert resultado["contratos"] == 1 and resultado["parceiros"] == 1
-        assert any(d["tipo"] == "sem cliente" and d["lote"] == "A02" for d in resultado["divergencias"])
+        assert not any(d["lote"] == "A02" for d in resultado["divergencias"])
         assert estado_de(servidor)["importacao"]["arquivo"] == "dados.xlsx"
         assert not list(painel.envios.pasta.glob("*.xlsx"))
     finally:
@@ -720,7 +721,7 @@ def enviar_arquivo(servidor, nome, escrever, tmp_path):
 
 def test_migrar_e_importar_pela_tela(tmp_path):
     caminho = tmp_path / "novo" / "t.db"
-    painel = Painel(caminho, EMPRESA, lambda v, p: None, tmp_path / "remessas", TOKEN)
+    painel = Painel(caminho, EMPRESA, lambda v, p: None, tmp_path / "remessas", TOKEN, admin=True)
     servidor = criar_servidor(painel, 0)
     threading.Thread(target=servidor.serve_forever, daemon=True).start()
     try:
@@ -749,7 +750,7 @@ def test_migrar_e_importar_pela_tela(tmp_path):
 
 
 def test_importar_com_base_vazia_mostra_o_que_fazer(tmp_path):
-    painel = Painel(tmp_path / "vazia" / "t.db", EMPRESA, lambda v, p: None, tmp_path / "r", TOKEN)
+    painel = Painel(tmp_path / "vazia" / "t.db", EMPRESA, lambda v, p: None, tmp_path / "r", TOKEN, admin=True)
     servidor = criar_servidor(painel, 0)
     threading.Thread(target=servidor.serve_forever, daemon=True).start()
     try:
@@ -777,3 +778,97 @@ def test_sem_dados_da_empresa_gerar_explica_onde_criar(tmp_path):
         servidor.shutdown()
         servidor.server_close()
         painel.fechar()
+
+
+# --- modelo do requerimento e pasta das remessas ---------------------------------------------------------
+
+
+def test_modelo_do_requerimento_abre_como_pdf_com_dados_ficticios(ambiente):
+    r, corpo = chamar(ambiente[1], "GET", "/api/modelo-requerimento.pdf", via="query")
+    assert r.status == 200 and corpo.startswith(b"%PDF") and r.getheader("Content-Type") == "application/pdf"
+
+
+def test_modelo_do_requerimento_funciona_sem_os_dados_da_empresa(tmp_path):
+    painel = Painel(tmp_path / "t.db", None, lambda v, p: None, tmp_path / "r", TOKEN)
+    servidor = criar_servidor(painel, 0)
+    threading.Thread(target=servidor.serve_forever, daemon=True).start()
+    try:
+        r, corpo = chamar(servidor, "GET", "/api/modelo-requerimento.pdf", via="query")
+        assert r.status == 200 and corpo.startswith(b"%PDF")
+    finally:
+        servidor.shutdown()
+        servidor.server_close()
+        painel.fechar()
+
+
+def test_estado_informa_onde_ficam_os_pdfs_das_remessas(ambiente):
+    assert estado_de(ambiente[1])["pasta_remessas"] == str(ambiente[0].pasta_remessas)
+
+
+def test_migrar_com_csv_e_concluidos_pela_tela(tmp_path):
+    painel = Painel(tmp_path / "novo" / "t.db", EMPRESA, lambda v, p: None, tmp_path / "remessas", TOKEN, admin=True)
+    servidor = criar_servidor(painel, 0)
+    threading.Thread(target=servidor.serve_forever, daemon=True).start()
+    try:
+        textos = {
+            "dados.csv": "Q;L;Lote;Inscrição;Matricula" + NL + "A;01;A01;0001000000000011;m1" + NL,
+            "pend.csv": "Lote;Numero;Enviado Prefeitura;Obs:" + NL + "A01;1000000000011;17/09/2026;" + NL,
+            "conc.csv": "Lote;Numero;Enviado Prefeitura" + NL,
+        }
+        ids = {n: json_de(enviar(servidor, n, t.encode("utf-8"))[1])["id"] for n, t in textos.items()}
+        pedido = {
+            "cadastro": ids["dados.csv"], "controle": ids["pend.csv"], "concluidos": ids["conc.csv"],
+            "empreendimento": EMP_CLI,
+        }  # fmt: skip
+        r, _ = chamar(servidor, "POST", "/api/migrar", pedido)
+        assert r.status == 202
+        painel.tarefas.aguardar(10)
+        t = estado_de(servidor)["tarefa"]
+        assert t["situacao"] == "concluida" and t["resultado"]["lotes"] == 1
+    finally:
+        servidor.shutdown()
+        servidor.server_close()
+        painel.fechar()
+
+
+# --- correções de lote ------------------------------------------------------------------------------------
+
+
+def test_corrigir_lote_pela_tela_aparece_no_estado_e_pode_ser_removida(ambiente):
+    servidor = ambiente[1]
+    pedido = {"contrato": " 11016 ", "lote": "j16", "motivo": "sistema exporta errado"}
+    r, corpo = chamar(servidor, "POST", "/api/correcao", pedido)
+    assert r.status == 200 and json_de(corpo) == {"contrato": "11016", "lote": "J16"}
+    assert estado_de(servidor)["correcoes"] == [
+        {"contrato": "11016", "lote": "J16", "motivo": "sistema exporta errado"}
+    ]
+    r, _ = chamar(servidor, "POST", "/api/correcao/remover", {"contrato": "11016"})
+    assert r.status == 200 and estado_de(servidor)["correcoes"] == []
+    r, corpo = chamar(servidor, "POST", "/api/correcao/remover", {"contrato": "11016"})
+    assert r.status == 422 and "correção" in json_de(corpo)["erro"]
+
+
+def test_corrigir_lote_recusa_lote_invalido_e_contrato_vazio(ambiente):
+    r, corpo = chamar(ambiente[1], "POST", "/api/correcao", {"contrato": "1", "lote": "16"})
+    assert r.status == 422 and "lote" in json_de(corpo)["erro"].lower()
+    r, corpo = chamar(ambiente[1], "POST", "/api/correcao", {"contrato": " ", "lote": "J16"})
+    assert r.status == 422 and "contrato" in json_de(corpo)["erro"].lower()
+
+
+def test_usuario_comum_nao_altera_os_dados(ambiente):
+    painel, servidor, *_ = ambiente
+    painel.admin = False
+    rotas = {
+        "/api/importar": {"upload": "x"},
+        "/api/migrar": {"cadastro": "x", "controle": "y"},
+        "/api/correcao": {"contrato": "1", "lote": "A01"},
+        "/api/correcao/remover": {"contrato": "1"},
+    }
+    for rota, pedido in rotas.items():
+        r, _ = chamar(servidor, "POST", rota, pedido)
+        assert r.status == 403, rota
+    assert painel.estado()["admin"] is False
+
+
+def test_administrador_aparece_no_estado(ambiente):
+    assert ambiente[0].estado()["admin"] is True

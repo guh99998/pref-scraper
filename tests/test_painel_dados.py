@@ -50,7 +50,7 @@ def test_resumo_na_ordem_do_relatorio_com_total(servico, tmp_path):
         {"situacao": "apto", "total": 1},
         {"situacao": "aguardando", "total": 1},
         {"situacao": "não verificado", "total": 1},
-        {"situacao": "sem cliente", "total": 1},
+        {"situacao": "disponível", "total": 1},
     ]
     assert e["total"] == 4
 
@@ -92,3 +92,10 @@ def test_base_vazia_devolve_listas_vazias(tmp_path):
     e = montar_estado(Servico(base, EMPRESA, lambda: AGORA), HOJE, tmp_path)
     assert e["lotes"] == [] and e["remessas"] == [] and e["resumo"] == [] and e["total"] == 0
     base.fechar()
+
+
+def test_remessas_trazem_cada_lote_com_o_estado_da_entrega(servico, tmp_path):
+    r = {x["id"]: x for x in estado(servico, tmp_path)["remessas"]}
+    assert len(r[1]["itens"]) == r[1]["lotes"] and len(r[2]["itens"]) == r[2]["lotes"]
+    assert {i["estado"] for i in r[1]["itens"]} == {"entregue"}
+    assert {i["estado"] for i in r[2]["itens"]} == {"aguardando entrega"}

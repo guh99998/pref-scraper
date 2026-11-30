@@ -91,7 +91,7 @@ def test_importar_grava_contratos_e_lista_divergencias(tmp_path, base_arg):
     r = rodar("importar", "--arquivo", str(arq), *base_arg)
     assert r.exit_code == 0, r.output
     assert "1 contrato" in r.output
-    assert "sem cliente" in r.output and "A02" in r.output  # A02 não tem contrato
+    assert "sem cliente" not in r.output and "A02" not in r.output  # A02 sem contrato: lote disponível
     base = Base.abrir(tmp_path / "pasta" / "t.db")
     assert base.ultima_importacao().total_contratos == 1
     assert list((tmp_path / "pasta").glob("*.bak"))  # backup antes de importar
@@ -245,7 +245,7 @@ def test_verificar_sem_configuracao_e_uso_incorreto(tmp_path, base_arg, portal):
 def test_verificar_mostra_resumo_por_situacao(tmp_path, base_arg, config_arg, portal):
     migrar_antes(tmp_path, base_arg)
     r = rodar("verificar", *base_arg, *config_arg)
-    assert "sem cliente" in r.output  # lotes da empresa, sem contrato importado
+    assert "disponível" in r.output  # lotes da empresa, sem contrato importado
 
 
 # --- relatorio -------------------------------------------------------------------------------------

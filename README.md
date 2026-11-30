@@ -161,14 +161,16 @@ Os dados da empresa vão em `<pasta>/titularidade.toml` (modelo: `config/titular
 
 ```bash
 pref-scraper titularidade migrar --cadastro "Requerimento.xlsx" --controle "IPTU titularidade.xlsx"  # uma única vez
+pref-scraper titularidade migrar --cadastro dados.csv --controle pendentes.csv --concluidos concluidos.csv  # idem, em CSV
 pref-scraper titularidade importar --arquivo "Requerimento.xlsx" [--parceiros "parceiros.xlsx"]       # contratos e parceiros
+pref-scraper titularidade importar --arquivo contratos.csv --parceiros parceiros.xlsx                  # contratos em CSV
 pref-scraper titularidade verificar [--limite 5]       # consulta o portal; retoma de onde parou no mesmo dia
-pref-scraper titularidade gerar                        # reconsulta os aptos e cria remessa + PDF
+pref-scraper titularidade gerar                        # reconsulta os lotes aptos e cria remessa + PDF
 pref-scraper titularidade enviado --remessa 3 --data 05/11/2026 [--exceto A01,B12]
 pref-scraper titularidade relatorio --saida controle.xlsx
 ```
 
-Situações (calculadas, nunca gravadas): não verificado, concluído, revisão, sem cliente, aguardando, vencido e apto.
+Situações (calculadas, nunca gravadas): não verificado, concluído, revisão, disponível (lote sem contrato, à venda), aguardando, vencido e apto.
 `gerar` só inclui lotes aprovados em uma consulta feita na hora, porque o documento declara o imóvel sem dívidas
 "até a presente data". Se a última importação de contratos tiver mais de 7 dias, use `--aceitar-dados-antigos`.
 
@@ -178,6 +180,7 @@ Situações (calculadas, nunca gravadas): não verificado, concluído, revisão,
 pref-scraper painel                  # abre http://127.0.0.1:8765/?t=<token> no navegador
 python main.py                       # o mesmo, sem instalar o comando (também serve para clique duplo)
 pref-scraper painel --sem-abrir --porta 9000
+pref-scraper painel --admin          # modo administrador: libera a aba Dados
 ```
 
 Deixe o terminal aberto enquanto usa; `Ctrl+C` encerra. Só este computador acessa (127.0.0.1, com um token novo a
@@ -192,13 +195,17 @@ em segundo plano, com andamento; fechar a aba não interrompe, fechar o terminal
 | **Dados** | importa os contratos do sistema da empresa e faz a carga inicial da base (`importar` e `migrar`) |
 
 **Como atualizar os dados da titularidade** (quando houver contratos novos): aba **Dados**, em *Atualizar os contratos*,
-escolha o Excel exportado do sistema (abas `Sheet1` e `Parceiros`; se tiver uma exportação de parceiros mais nova,
-envie-a no segundo campo) e clique em *Importar contratos*. Não precisa copiar nada para pasta nenhuma: o arquivo
-é lido, a base guarda uma cópia de segurança e as divergências (lote sem cliente, cliente que mudou etc.) aparecem na tela.
+escolha o arquivo de contratos exportado do sistema e clique em *Importar contratos*. Pode ser o Excel (abas `Sheet1` e
+`Parceiros`) ou um **CSV/TXT** separado por `;` (como o `contratos-imob`). O CSV não traz os parceiros, então envie também
+o arquivo de parceiros no segundo campo (`.xlsx` ou `.csv`). A exportação costuma ter todos os empreendimentos da empresa:
+só entram os contratos do empreendimento já cadastrado (Jardim dos Lagos), e a tela diz quantos foram ignorados. Não precisa copiar nada para pasta nenhuma: o arquivo
+é lido, a base guarda uma cópia de segurança e as divergências (lote que voltou a ficar disponível, cliente que mudou etc.) aparecem na tela.
 Pelo terminal é o `titularidade importar`. Os arquivos enviados são temporários e apagados ao terminar.
 A **carga inicial** (`migrar`) só é feita uma vez, na primeira utilização.
 
 Os PDFs e CSVs gerados ficam em `Documentos/pref-scraper/` (`documentos/`, `consultas/`, `remessas/`); o botão
+**Usuário e administrador.** Abrir o painel sem `--admin` (ou `python main.py`) é o modo usuário: a aba **Dados** some e o servidor recusa (403) importar contratos, a carga inicial e as correções de lote, para ninguém bagunçar a base sem querer. Quem mantém os dados abre com `python main.py painel --admin`.
+
 *Abrir pasta dos arquivos* mostra a pasta. Sem o `titularidade.toml` o painel abre normalmente, mas não gera requerimentos.
 
 ## Modo Debug (`--visivel`)

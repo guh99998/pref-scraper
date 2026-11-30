@@ -40,7 +40,7 @@ Função pura, aplicada na ordem; a situação é **calculada**, nunca gravada.
 2. Proprietário no portal é o cliente do contrato: **concluído**.
 3. Proprietário não é a Portucale nem o cliente: **revisão** (mostra os dois nomes).
 4. Unidade ilegível, mais de um contrato ativo no lote, ou cliente mudou depois do envio: **revisão**.
-5. Lote sem contrato ativo, em nome da Portucale: **sem cliente**, sem ação.
+5. Lote sem contrato ativo, em nome da Portucale: **disponível** (para venda), sem ação.
 6. Contrato Escriturado: **revisão** (a expectativa é já estar no nome do cliente), sem requerimento.
 7. Confirmado ou Quitado já enviado: **aguardando**, com dias desde o envio e alerta se houver dívida.
 8. Com parcela vencida: **vencido**.
@@ -106,7 +106,7 @@ Reaproveita `ScraperService.obter_informacoes`, acrescentando `doc_proprietario`
 - `ruff check .`, `pytest` e `pytest -m navegador` passam; `pip-audit` limpo.
 - Cada regra da classificação (1–10) e cada caso de `lotes.py` tem teste.
 - Migração com dados reais: 366 lotes, 98 concluídos e 214 envios, e toda diferença listada.
-- Importação aponta os casos conhecidos (4 clientes divergentes, lotes sem cliente).
+- Importação aponta os casos conhecidos (4 clientes divergentes, lotes disponíveis).
 - Reimportação mantém datas de envio e histórico iguais.
 - `verificar --limite 5` confere com o portal manualmente; interromper e retomar não repete lotes.
 - PDF comparado lado a lado com a aba `Declaração` impressa antes de uso na prefeitura.

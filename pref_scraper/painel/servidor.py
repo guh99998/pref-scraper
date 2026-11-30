@@ -24,9 +24,11 @@ from pref_scraper.relatorio import gravar_resultados_csv
 from pref_scraper.titularidade.base import Base
 from pref_scraper.titularidade.configuracao import Empresa
 from pref_scraper.titularidade.importacao import importar_contratos
+from pref_scraper.titularidade.lotes import normalizar_codigo_lote
 from pref_scraper.titularidade.migracao import EMPREENDIMENTO_PADRAO
 from pref_scraper.titularidade.migracao import migrar as migrar_planilhas
 from pref_scraper.titularidade.relatorio import gravar_relatorio, montar_linhas
+from pref_scraper.titularidade.requerimento_pdf import gerar_modelo
 from pref_scraper.titularidade.servico import (
     LIMITE_DIAS_DADOS_ANTIGOS,
     Servico,
@@ -72,6 +74,9 @@ def _contar(itens: list[dict]) -> dict:
     }
 
 
+ROTAS_ADMIN = frozenset({"/api/importar", "/api/migrar", "/api/correcao", "/api/correcao/remover"})
+
+
 class Painel:
     """Tudo que o painel faz. Cada chamada abre a própria conexão com a base (há threads)."""
 
@@ -86,6 +91,7 @@ class Painel:
         agora=datetime.now,
         pasta_saida=None,
         config_erro: str = "",
+        admin: bool = False,
     ):
         self.caminho_base = Path(caminho_base)
         self.empresa = empresa
@@ -95,6 +101,7 @@ class Painel:
         self.token = token
         self.visivel = visivel
         self.config_erro = config_erro
+        self.admin = admin  # só o administrador mexe nos dados (importar, migrar, correções)
         self._agora = agora
         self.tarefas = Tarefas()
         self.envios = Envios()
@@ -122,8 +129,10 @@ class Painel:
         estado["limite_dias_dados_antigos"] = LIMITE_DIAS_DADOS_ANTIGOS
         estado["documentos"] = [{"flag": d.flag, "nome": d.nome} for d in DOCUMENTOS]
         estado["saida"] = str(self.pasta_saida)
+        estado["pasta_remessas"] = str(self.pasta_remessas)
         estado["empresa_configurada"] = self.empresa is not None
         estado["config_erro"] = self.config_erro
+        estado["admin"] = self.admin
         return estado
 
     def relatorio_xlsx(self) -> bytes:
@@ -151,6 +160,37 @@ class Painel:
         if alvo.suffix.lower() not in TIPOS_BAIXAVEIS or not alvo.is_relative_to(raiz) or not alvo.is_file():
             return None
         return alvo
+
+    def modelo_requerimento(self) -> bytes:
+        """PDF de exemplo, com cliente fictício, para ver o requerimento antes de gerar uma remessa."""
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as pasta:
+            destino = gerar_modelo(self.empresa, Path(pasta) / "modelo.pdf", self._agora().date())
+            return destino.read_bytes()
+
+    def salvar_correcao(self, contrato, lote, motivo) -> dict:
+        numero = str(contrato or "").strip()
+        if not numero:
+            raise ErroPedido(422, "Informe o número do contrato.")
+        try:
+            codigo = normalizar_codigo_lote(lote)
+        except ValueError as e:
+            raise ErroPedido(422, str(e)) from None
+        base = Base.abrir(self.caminho_base)
+        try:
+            base.salvar_correcao(numero, codigo, str(motivo or "").strip(), self._agora())
+        finally:
+            base.fechar()
+        return {"contrato": numero, "lote": codigo}
+
+    def remover_correcao(self, contrato) -> dict:
+        base = Base.abrir(self.caminho_base)
+        try:
+            achou = base.remover_correcao(str(contrato or "").strip())
+        finally:
+            base.fechar()
+        if not achou:
+            raise ErroPedido(422, "Não há correção para esse contrato.")
+        return {"removida": str(contrato).strip()}
 
     def abrir_pasta(self) -> dict:
         self.pasta_saida.mkdir(parents=True, exist_ok=True)
@@ -306,6 +346,8 @@ class Painel:
                     "contratos": r.contratos,
                     "parceiros": r.parceiros,
                     "ignorados": r.ignorados,
+                    "outros_empreendimentos": r.outros_empreendimentos,
+                    "correcoes_aplicadas": r.correcoes_aplicadas,
                     "backup": r.backup.name,
                     "divergencias": [asdict(d) for d in r.divergencias],
                 }
@@ -313,9 +355,10 @@ class Painel:
 
         return self._iniciar("importar", trabalho)
 
-    def migrar(self, cadastro, controle, empreendimento) -> dict:
+    def migrar(self, cadastro, controle, concluidos, empreendimento) -> dict:
         try:
             arq_cadastro, arq_controle = self.envios.caminho(cadastro), self.envios.caminho(controle)
+            arq_concluidos = self.envios.caminho(concluidos) if concluidos else None
         except EnvioInvalidoError as e:
             raise ErroPedido(422, str(e)) from None
         nome = str(empreendimento or "").strip() or EMPREENDIMENTO_PADRAO
@@ -323,11 +366,12 @@ class Painel:
         def trabalho(progresso):
             base = Base.abrir(self.caminho_base)
             try:
-                r = migrar_planilhas(base, arq_cadastro, arq_controle, nome, self._agora())
+                r = migrar_planilhas(base, arq_cadastro, arq_controle, nome, self._agora(), arq_concluidos)
             finally:
                 base.fechar()
                 self.envios.remover(cadastro)
                 self.envios.remover(controle)
+                self.envios.remover(concluidos)
             resultado = asdict(r)
             resultado["divergencias"] = [asdict(d) for d in r.divergencias]
             progresso.resultado(resultado)
@@ -502,6 +546,9 @@ class Manipulador(BaseHTTPRequestHandler):
             tipo = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
             anexo = {"Content-Disposition": f'attachment; filename="{nome}"'}
             return self._responder(200, self.painel.relatorio_xlsx(), tipo, anexo)
+        if url.path == "/api/modelo-requerimento.pdf":
+            aberto = {"Content-Disposition": 'inline; filename="modelo-requerimento.pdf"'}
+            return self._responder(200, self.painel.modelo_requerimento(), "application/pdf", aberto)
         if url.path == "/api/arquivo":
             caminho = self.painel.caminho_baixavel((consulta.get("p") or [""])[0])
             if caminho is None:
@@ -531,8 +578,12 @@ class Manipulador(BaseHTTPRequestHandler):
                 c.get("upload"), c.get("coluna"), c.get("documentos")
             ),
             "/api/importar": lambda c: p.importar(c.get("upload"), c.get("parceiros")),
-            "/api/migrar": lambda c: p.migrar(c.get("cadastro"), c.get("controle"), c.get("empreendimento")),
+            "/api/migrar": lambda c: p.migrar(
+                c.get("cadastro"), c.get("controle"), c.get("concluidos"), c.get("empreendimento")
+            ),
             "/api/abrir-pasta": lambda c: p.abrir_pasta(),
+            "/api/correcao": lambda c: p.salvar_correcao(c.get("contrato"), c.get("lote"), c.get("motivo")),
+            "/api/correcao/remover": lambda c: p.remover_correcao(c.get("contrato")),
         }
 
     def _upload(self, consulta: dict, tamanho: int):
@@ -564,6 +615,9 @@ class Manipulador(BaseHTTPRequestHandler):
             rota = self._rotas_json().get(url.path)
             if rota is None:
                 return self._erro(404, "Não encontrado.")
+            if url.path in ROTAS_ADMIN and not self.painel.admin:
+                self._descartar(tamanho)
+                return self._erro(403, "Só o administrador altera os dados.")
             if tamanho > LIMITE_CORPO:
                 self._descartar(tamanho)
                 return self._erro(413, "Pedido grande demais.")

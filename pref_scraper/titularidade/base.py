@@ -93,6 +93,26 @@ class ContratoLinha:
 
 
 @dataclass(frozen=True)
+class CorrecaoRegistro:
+    """O sistema da empresa exporta o lote errado deste contrato; vale o lote daqui."""
+
+    contrato: str
+    lote: str
+    motivo: str
+    criada_em: datetime
+
+
+@dataclass(frozen=True)
+class CorrecaoRegistro:
+    """O sistema da empresa exporta o lote errado deste contrato; vale o lote daqui."""
+
+    contrato: str
+    lote: str
+    motivo: str
+    criada_em: datetime
+
+
+@dataclass(frozen=True)
 class ImportacaoRegistro:
     data: datetime
     arquivo: str
@@ -122,6 +142,17 @@ class Base:
             raise RuntimeError(
                 f"Base com versão {versao} do esquema; esta ferramenta entende até "
                 f"{VERSAO_ESQUEMA}. Atualize o pref-scraper."
+            )
+        with con:  # tabela acrescentada depois: criada também em bases que já existiam
+            con.execute(
+                "CREATE TABLE IF NOT EXISTS correcao_contrato "
+                "(contrato TEXT PRIMARY KEY, lote TEXT NOT NULL, motivo TEXT NOT NULL DEFAULT '', "
+                "criada_em TEXT NOT NULL)"
+            )
+        with con:  # tabela acrescentada depois: criada também em bases que já existiam
+            con.execute(
+                "CREATE TABLE IF NOT EXISTS correcao_contrato (contrato TEXT PRIMARY KEY, lote TEXT NOT NULL, "
+                "motivo TEXT NOT NULL DEFAULT '', criada_em TEXT NOT NULL)"
             )
         return base
 
@@ -199,6 +230,61 @@ class Base:
                 "INSERT INTO importacao (data, arquivo, total_contratos, total_parceiros) VALUES (?,?,?,?)",
                 (agora.isoformat(), arquivo, len(contratos), len(parceiros)),
             )
+
+    # --- correções de lote (o sistema exporta o lote errado em alguns contratos) -------------------------
+
+    def salvar_correcao(self, contrato: str, lote: str, motivo: str, agora: datetime):
+        """Guarda a correção para as próximas importações e já a aplica ao contrato que estiver na base."""
+        with self._con:
+            self._con.execute(
+                "INSERT OR REPLACE INTO correcao_contrato VALUES (?, ?, ?, ?)",
+                (contrato, lote, motivo, agora.isoformat()),
+            )
+            atual = self._con.execute("SELECT empreendimento FROM contrato WHERE numero = ?", (contrato,)).fetchone()
+            if atual:
+                self._con.execute("DELETE FROM contrato_lote WHERE numero = ?", (contrato,))
+                self._con.execute("INSERT INTO contrato_lote VALUES (?, ?, ?)", (contrato, atual[0], lote))
+                self._con.execute("UPDATE contrato SET legivel = 1 WHERE numero = ?", (contrato,))
+
+    def remover_correcao(self, contrato: str) -> bool:
+        """Remove a correção; o contrato volta ao lote do sistema na próxima importação."""
+        with self._con:
+            return self._con.execute("DELETE FROM correcao_contrato WHERE contrato = ?", (contrato,)).rowcount > 0
+
+    def correcoes(self) -> list[CorrecaoRegistro]:
+        linhas = self._con.execute(
+            "SELECT contrato, lote, motivo, criada_em FROM correcao_contrato ORDER BY contrato"
+        ).fetchall()
+        return [CorrecaoRegistro(c, lote, m, datetime.fromisoformat(d)) for c, lote, m, d in linhas]
+
+    # --- correções de lote (o sistema exporta o lote errado em alguns contratos) -------------------------
+
+    def salvar_correcao(self, contrato: str, lote: str, motivo: str, agora: datetime):
+        """Guarda a correção para as próximas importações e já a aplica ao contrato que estiver na base."""
+        with self._con:
+            self._con.execute(
+                "INSERT OR REPLACE INTO correcao_contrato VALUES (?, ?, ?, ?)",
+                (contrato, lote, motivo, agora.isoformat()),
+            )
+            atual = self._con.execute(
+                "SELECT empreendimento FROM contrato WHERE numero = ?", (contrato,)
+            ).fetchone()
+            if atual:
+                self._con.execute("DELETE FROM contrato_lote WHERE numero = ?", (contrato,))
+                self._con.execute("INSERT INTO contrato_lote VALUES (?, ?, ?)", (contrato, atual[0], lote))
+                self._con.execute("UPDATE contrato SET legivel = 1 WHERE numero = ?", (contrato,))
+
+    def remover_correcao(self, contrato: str) -> bool:
+        """Remove a correção; o contrato volta ao lote do sistema na próxima importação."""
+        with self._con:
+            cursor = self._con.execute("DELETE FROM correcao_contrato WHERE contrato = ?", (contrato,))
+            return cursor.rowcount > 0
+
+    def correcoes(self) -> list[CorrecaoRegistro]:
+        linhas = self._con.execute(
+            "SELECT contrato, lote, motivo, criada_em FROM correcao_contrato ORDER BY contrato"
+        ).fetchall()
+        return [CorrecaoRegistro(c, lote, m, datetime.fromisoformat(d)) for c, lote, m, d in linhas]
 
     def ultima_importacao(self) -> ImportacaoRegistro | None:
         r = self._con.execute(
@@ -371,6 +457,21 @@ class Base:
             "SELECT inscricao, dados FROM requerimento WHERE remessa = ? ORDER BY id", (remessa,)
         )
         return [(i, json.loads(d)) for i, d in linhas]
+
+    def itens_da_remessa(self, remessa: int) -> list[tuple[str, str]]:
+        """(lote, estado) de cada requerimento: aguardando entrega, entregue ou fora da entrega."""
+        linhas = self._con.execute(
+            """SELECT l.lote, q.inscricao, q.enviado, r.entregue_em
+               FROM requerimento q JOIN remessa r ON r.id = q.remessa
+               LEFT JOIN lote l ON l.inscricao = q.inscricao
+               WHERE q.remessa = ? ORDER BY q.id""",
+            (remessa,),
+        )
+        itens = []
+        for lote, inscricao, enviado, entregue_em in linhas:
+            estado = "aguardando entrega" if not entregue_em else "entregue" if enviado else "fora da entrega"
+            itens.append((lote or inscricao, estado))
+        return itens
 
     def registrar_requerimento(self, remessa: int, inscricao: str, dados: dict):
         with self._con:

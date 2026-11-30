@@ -16,6 +16,7 @@ from pref_scraper.titularidade.base import Base
 from pref_scraper.titularidade.caminhos import base_padrao, config_padrao, pasta_dados, remessas_padrao
 from pref_scraper.titularidade.configuracao import ConfiguracaoError, carregar
 from pref_scraper.titularidade.importacao import importar_contratos
+from pref_scraper.titularidade.lotes import normalizar_codigo_lote
 from pref_scraper.titularidade.migracao import EMPREENDIMENTO_PADRAO
 from pref_scraper.titularidade.migracao import migrar as migrar_planilhas
 from pref_scraper.titularidade.relatorio import gravar_relatorio, montar_linhas
@@ -53,15 +54,20 @@ def _listar_divergencias(divergencias) -> None:
 @app.command("migrar")
 def migrar(
     cadastro: Path = typer.Option(..., "--cadastro", help="Planilha com a aba Dados (lote, inscrição)"),
-    controle: Path = typer.Option(..., "--controle", help="Planilha de controle (Pendentes e Concluidos)"),
+    controle: Path = typer.Option(
+        ..., "--controle", help="Planilha de controle (abas Pendentes e Concluidos) ou CSV dos pendentes"
+    ),
+    concluidos: Path | None = typer.Option(
+        None, "--concluidos", help="CSV dos lotes concluídos (obrigatório se o controle for CSV)"
+    ),
     empreendimento: str = typer.Option(EMPREENDIMENTO_PADRAO, "--empreendimento", help="Nome no sistema"),
     base: Path | None = OPCAO_BASE,
 ):
-    """Carga inicial, uma única vez: lotes, envios, datas e observações das planilhas atuais."""
+    """Carga inicial, uma única vez: lotes, envios, datas e observações (Excel ou CSV)."""
     iniciar("titularidade migrar", [("Cadastro", str(cadastro)), ("Controle", str(controle))])
     banco = _abrir(base)
     try:
-        r = migrar_planilhas(banco, cadastro, controle, empreendimento, datetime.now())
+        r = migrar_planilhas(banco, cadastro, controle, empreendimento, datetime.now(), concluidos)
     except PlanilhaError as e:
         uso_incorreto(str(e))
     finally:
@@ -79,9 +85,11 @@ def migrar(
 
 @app.command("importar")
 def importar(
-    arquivo: Path = typer.Option(..., "--arquivo", "-a", help="Excel colado do sistema (Sheet1 e Parceiros)"),
+    arquivo: Path = typer.Option(
+        ..., "--arquivo", "-a", help="Excel do sistema (Sheet1 e Parceiros) ou CSV de contratos"
+    ),
     parceiros: Path | None = typer.Option(
-        None, "--parceiros", help="Exportação de parceiros mais recente (substitui a aba Parceiros)"
+        None, "--parceiros", help="Exportação de parceiros (.xlsx/.csv); obrigatória com CSV de contratos"
     ),
     base: Path | None = OPCAO_BASE,
 ):
@@ -102,8 +110,46 @@ def importar(
         f"{plural(r.contratos, 'contrato', 'contratos')} e "
         f"{plural(r.parceiros, 'parceiro', 'parceiros')} importados; "
         f"{r.ignorados} fora das situações elegíveis; "
+        f"{r.outros_empreendimentos} de outros empreendimentos; "
+        f"{plural(r.correcoes_aplicadas, 'correção de lote aplicada', 'correções de lote aplicadas')}; "
         f"{plural(len(r.divergencias), 'divergência', 'divergências')}",
     )
+
+
+@app.command("corrigir-lote")
+def corrigir_lote(
+    contrato: str | None = typer.Option(None, "--contrato", "-c", help="Número do contrato"),
+    lote: str | None = typer.Option(None, "--lote", "-l", help="Lote certo (ex.: J16)"),
+    motivo: str = typer.Option("", "--motivo", help="Por que o sistema está errado (opcional)"),
+    remover: bool = typer.Option(False, "--remover", help="Remove a correção do contrato"),
+    listar: bool = typer.Option(False, "--listar", help="Mostra as correções cadastradas"),
+    base: Path | None = OPCAO_BASE,
+):
+    """Corrige o lote de um contrato que o sistema da empresa exporta errado (vale em toda importação)."""
+    iniciar("titularidade corrigir-lote", [])
+    if not listar and not contrato:
+        uso_incorreto("Informe --contrato (e --lote, ou --remover). Para ver as correções, use --listar.")
+    banco = _abrir(base)
+    try:
+        if listar:
+            for c in banco.correcoes():
+                ui.resultado("+", c.contrato, c.lote, c.motivo or "sem motivo informado")
+            ui.aviso("*", f"{plural(len(banco.correcoes()), 'correção', 'correções')}")
+        elif remover:
+            achou = banco.remover_correcao(contrato.strip())
+            resultado = "correção removida" if achou else "não havia correção"
+            ui.aviso("+" if achou else "!", f"Contrato {contrato}: {resultado}")
+        else:
+            if not lote:
+                uso_incorreto("Informe o lote certo com --lote (ex.: --lote J16).")
+            try:
+                codigo = normalizar_codigo_lote(lote)
+            except ValueError as e:
+                uso_incorreto(str(e))
+            banco.salvar_correcao(contrato.strip(), codigo, motivo.strip(), datetime.now())
+            ui.aviso("+", f"Contrato {contrato.strip()} agora vale no lote {codigo} (em toda importação)")
+    finally:
+        banco.fechar()
 
 
 @app.command("verificar")
@@ -198,7 +244,7 @@ def gerar(
     base: Path | None = OPCAO_BASE,
     config: Path | None = OPCAO_CONFIG,
 ):
-    """Reconsulta os aptos no portal e cria a remessa com o PDF (uma página por lote)."""
+    """Reconsulta os lotes aptos no portal e cria a remessa com o PDF (uma página por lote)."""
     iniciar("titularidade gerar", [("Pasta", str(pasta or remessas_padrao()))])
     try:
         empresa = carregar(config or config_padrao())
@@ -281,9 +327,10 @@ def painel(
     visivel: bool = OPCAO_VISIVEL,
     base: Path | None = OPCAO_BASE,
     config: Path | None = OPCAO_CONFIG,
+    admin: bool = typer.Option(False, "--admin", help="Modo administrador: libera a aba Dados (carga, contratos, correções)"),
 ):
     """Abre o painel no navegador (só neste computador): consultas, documentos, planilhas e titularidade."""
-    iniciar("painel", [("Porta", str(porta))])
+    iniciar("painel", [("Porta", str(porta)), ("Modo", "administrador" if admin else "usuário")])
     empresa, config_erro = None, ""
     try:
         empresa = carregar(config or config_padrao())
@@ -302,6 +349,7 @@ def painel(
         visivel,
         pasta_saida=pasta_dados(),
         config_erro=config_erro,
+        admin=admin,
     )
     try:
         servidor = criar_servidor(servico, porta)

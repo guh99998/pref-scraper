@@ -21,6 +21,7 @@ def estado_vazio(hoje: date) -> dict:
         "resumo": [],
         "lotes": [],
         "remessas": [],
+        "correcoes": [],
     }
 
 
@@ -59,12 +60,18 @@ def montar_estado(servico: Servico, hoje: date, pasta_remessas: Path) -> dict:
             }
             for x in linhas
         ],
+        "correcoes": [
+            {"contrato": c.contrato, "lote": c.lote, "motivo": c.motivo} for c in servico.base.correcoes()
+        ],
         "remessas": [
             {
                 "id": r.id,
                 "criada_em": r.criada_em.isoformat(),
                 "entregue_em": _iso(r.entregue_em),
                 "lotes": total,
+                "itens": [
+                    {"lote": lote, "estado": estado} for lote, estado in servico.base.itens_da_remessa(r.id)
+                ],
                 "pdf": (Path(pasta_remessas) / f"remessa-{r.id}.pdf").exists(),
             }
             for r, total in servico.base.listar_remessas()

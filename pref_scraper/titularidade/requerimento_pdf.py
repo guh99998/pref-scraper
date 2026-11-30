@@ -213,3 +213,25 @@ def gerar_pdf(requerimentos: list[DadosRequerimento], empresa: Empresa, destino)
 
 
 __all__ = ["DadosRequerimento", "data_por_extenso", "gerar_pdf", "montar_dados"]
+
+
+EMPRESA_EXEMPLO = Empresa(
+    "Empresa Exemplo Ltda", "Exemplo", "11.222.333/0001-81", "Rua Exemplo, 100, Centro", "Monte Sião", "Maria Exemplo"
+)
+
+
+def gerar_modelo(empresa: Empresa | None, destino, hoje: date) -> Path:
+    """Uma página com cliente e lote fictícios, só para ver o texto e o layout. Sem os dados da empresa,
+    usa uma empresa de exemplo."""
+    exemplo = DadosRequerimento(
+        lote="A01",
+        inscricao="0001000000000011",
+        matricula="12345",
+        nome="Cliente Exemplo da Silva",
+        doc="111.444.777-35",
+        rg="MG-00.000.000",
+        endereco="Rua das Flores, nº 100, Centro | CEP:37580-000 Cidade: Monte Sião/MG",
+        telefone="(35) 99999-0000",
+        data=hoje,
+    )
+    return gerar_pdf([exemplo], empresa or EMPRESA_EXEMPLO, destino)

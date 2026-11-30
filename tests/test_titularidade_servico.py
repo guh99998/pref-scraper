@@ -127,7 +127,7 @@ def test_progresso_e_informado_por_lote(servico):
 def test_classifica_apto_depois_de_verificar(servico, base):
     servico.verificar(portal_padrao())
     assert servico.classificar_lote(_lote(base, "A01"), HOJE).situacao is Situacao.APTO
-    assert servico.classificar_lote(_lote(base, "A03"), HOJE).situacao is Situacao.SEM_CLIENTE
+    assert servico.classificar_lote(_lote(base, "A03"), HOJE).situacao is Situacao.DISPONIVEL
 
 
 def test_idade_da_importacao_em_dias(servico):

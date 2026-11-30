@@ -35,7 +35,7 @@ def servico(tmp_path):
     )
     emp = EMPRESA.titular
     # A01 apto; A02 aguardando (enviado há 10 dias); A03 revisão (telefone vazio);
-    # A04 sem cliente; A05 não verificado
+    # A04 disponível; A05 não verificado
     for c in ("A01", "A02", "A03", "A04"):
         base.registrar_consulta(INS[c], AGORA, emp, c == "A02")
     rem = base.criar_remessa(AGORA)
@@ -52,7 +52,7 @@ def por_lote(linhas):
 def test_uma_linha_por_lote_com_a_situacao(servico):
     linhas = por_lote(montar_linhas(servico, HOJE))
     assert {k: v.situacao for k, v in linhas.items()} == {
-        "A01": "apto", "A02": "aguardando", "A03": "revisão", "A04": "sem cliente", "A05": "não verificado",
+        "A01": "apto", "A02": "aguardando", "A03": "revisão", "A04": "disponível", "A05": "não verificado",
     }
 
 
@@ -70,7 +70,7 @@ def test_gravar_cria_resumo_e_uma_aba_por_situacao_presente(servico, tmp_path):
     gravar_relatorio(montar_linhas(servico, HOJE), destino, HOJE)
     wb = openpyxl.load_workbook(destino)
     assert wb.sheetnames[0] == "Resumo"
-    assert set(wb.sheetnames[1:]) == {"Apto", "Aguardando", "Revisão", "Sem cliente", "Não verificado"}
+    assert set(wb.sheetnames[1:]) == {"Apto", "Aguardando", "Revisão", "Disponível", "Não verificado"}
 
 
 def test_resumo_conta_por_situacao(servico, tmp_path):
