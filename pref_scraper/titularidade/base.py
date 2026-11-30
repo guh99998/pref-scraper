@@ -56,13 +56,6 @@ class RemessaRegistro:
 
 
 @dataclass(frozen=True)
-class RemessaRegistro:
-    id: int
-    criada_em: datetime
-    entregue_em: date | None
-
-
-@dataclass(frozen=True)
 class LoteCadastro:
     inscricao: str
     empreendimento: str
@@ -90,16 +83,6 @@ class ContratoLinha:
     unidades: str
     lotes: list[str]
     legivel: bool = True
-
-
-@dataclass(frozen=True)
-class CorrecaoRegistro:
-    """O sistema da empresa exporta o lote errado deste contrato; vale o lote daqui."""
-
-    contrato: str
-    lote: str
-    motivo: str
-    criada_em: datetime
 
 
 @dataclass(frozen=True)
@@ -151,8 +134,24 @@ class Base:
             )
         with con:  # tabela acrescentada depois: criada também em bases que já existiam
             con.execute(
-                "CREATE TABLE IF NOT EXISTS correcao_contrato (contrato TEXT PRIMARY KEY, lote TEXT NOT NULL, "
+                "CREATE TABLE IF NOT EXISTS correcao_contrato "
+                "(contrato TEXT PRIMARY KEY, lote TEXT NOT NULL, "
                 "motivo TEXT NOT NULL DEFAULT '', criada_em TEXT NOT NULL)"
+            )
+            con.execute(
+                "CREATE TABLE IF NOT EXISTS lote_ignorado "
+                "(empreendimento TEXT NOT NULL, lote TEXT NOT NULL, motivo TEXT NOT NULL, "
+                "PRIMARY KEY (empreendimento, lote))"
+            )
+            con.execute(
+                "CREATE TABLE IF NOT EXISTS cessao_confirmada "
+                "(empreendimento TEXT NOT NULL, lote TEXT NOT NULL, cedente TEXT NOT NULL, "
+                "motivo TEXT NOT NULL DEFAULT '', PRIMARY KEY (empreendimento, lote))"
+            )
+            con.execute(
+                "CREATE TABLE IF NOT EXISTS venda_lote "
+                "(empreendimento TEXT NOT NULL, lote TEXT NOT NULL, status TEXT NOT NULL, "
+                "PRIMARY KEY (empreendimento, lote))"
             )
         return base
 
@@ -209,6 +208,66 @@ class Base:
                 (agora.isoformat(),),
             )
 
+    def ignorar_lote(self, empreendimento: str, lote: str, motivo: str):
+        with self._con:
+            self._con.execute(
+                "INSERT INTO lote_ignorado VALUES (?, ?, ?) ON CONFLICT (empreendimento, lote) "
+                "DO UPDATE SET motivo = excluded.motivo",
+                (empreendimento, lote, motivo),
+            )
+
+    def deixar_de_ignorar_lote(self, empreendimento: str, lote: str) -> bool:
+        with self._con:
+            cur = self._con.execute(
+                "DELETE FROM lote_ignorado WHERE empreendimento = ? AND lote = ?", (empreendimento, lote)
+            )
+        return cur.rowcount > 0
+
+    def motivo_ignorado(self, empreendimento: str, lote: str) -> str:
+        r = self._con.execute(
+            "SELECT motivo FROM lote_ignorado WHERE empreendimento = ? AND lote = ?", (empreendimento, lote)
+        ).fetchone()
+        return r[0] if r else ""
+
+    def lotes_ignorados(self) -> list[tuple[str, str, str]]:
+        return [
+            tuple(r)
+            for r in self._con.execute(
+                "SELECT empreendimento, lote, motivo FROM lote_ignorado ORDER BY empreendimento, lote"
+            )
+        ]
+
+    def confirmar_cessao(self, empreendimento: str, lote: str, cedente: str, motivo: str = ""):
+        """Guarda o nome do cedente (como está no portal): o lote passa a valer como troca comum."""
+        with self._con:
+            self._con.execute(
+                "INSERT INTO cessao_confirmada VALUES (?, ?, ?, ?) ON CONFLICT (empreendimento, lote) "
+                "DO UPDATE SET cedente = excluded.cedente, motivo = excluded.motivo",
+                (empreendimento, lote, cedente, motivo),
+            )
+
+    def deixar_de_confirmar_cessao(self, empreendimento: str, lote: str) -> bool:
+        with self._con:
+            cur = self._con.execute(
+                "DELETE FROM cessao_confirmada WHERE empreendimento = ? AND lote = ?", (empreendimento, lote)
+            )
+        return cur.rowcount > 0
+
+    def cedente_da_cessao(self, empreendimento: str, lote: str) -> str:
+        r = self._con.execute(
+            "SELECT cedente FROM cessao_confirmada WHERE empreendimento = ? AND lote = ?",
+            (empreendimento, lote),
+        ).fetchone()
+        return r[0] if r else ""
+
+    def cessoes_confirmadas(self) -> list[tuple[str, str, str, str]]:
+        return [
+            tuple(r)
+            for r in self._con.execute(
+                "SELECT empreendimento, lote, cedente, motivo FROM cessao_confirmada ORDER BY lote"
+            )
+        ]
+
     def lote_a_venda(self, empreendimento: str, lote: str) -> bool:
         r = self._con.execute(
             "SELECT 1 FROM venda_lote WHERE empreendimento = ? AND lote = ?", (empreendimento, lote)
@@ -258,35 +317,6 @@ class Base:
             )
 
     # --- correções de lote (o sistema exporta o lote errado em alguns contratos) -------------------------
-
-    def salvar_correcao(self, contrato: str, lote: str, motivo: str, agora: datetime):
-        """Guarda a correção para as próximas importações e já a aplica ao contrato que estiver na base."""
-        with self._con:
-            self._con.execute(
-                "INSERT OR REPLACE INTO correcao_contrato VALUES (?, ?, ?, ?)",
-                (contrato, lote, motivo, agora.isoformat()),
-            )
-            atual = self._con.execute(
-                "SELECT empreendimento FROM contrato WHERE numero = ?", (contrato,)
-            ).fetchone()
-            if atual:
-                self._con.execute("DELETE FROM contrato_lote WHERE numero = ?", (contrato,))
-                self._con.execute("INSERT INTO contrato_lote VALUES (?, ?, ?)", (contrato, atual[0], lote))
-                self._con.execute("UPDATE contrato SET legivel = 1 WHERE numero = ?", (contrato,))
-
-    def remover_correcao(self, contrato: str) -> bool:
-        """Remove a correção; o contrato volta ao lote do sistema na próxima importação."""
-        with self._con:
-            return (
-                self._con.execute("DELETE FROM correcao_contrato WHERE contrato = ?", (contrato,)).rowcount
-                > 0
-            )
-
-    def correcoes(self) -> list[CorrecaoRegistro]:
-        linhas = self._con.execute(
-            "SELECT contrato, lote, motivo, criada_em FROM correcao_contrato ORDER BY contrato"
-        ).fetchall()
-        return [CorrecaoRegistro(c, lote, m, datetime.fromisoformat(d)) for c, lote, m, d in linhas]
 
     # --- correções de lote (o sistema exporta o lote errado em alguns contratos) -------------------------
 
@@ -410,18 +440,6 @@ class Base:
             cur = self._con.execute("INSERT INTO remessa (criada_em) VALUES (?)", (agora.isoformat(),))
             return cur.lastrowid
 
-    def criar_remessa_com_requerimentos(self, agora: datetime, itens: list[tuple[str, dict]]) -> int:
-        """Cria a remessa e todos os requerimentos numa só transação (ou nada)."""
-        with self._con:
-            remessa = self._con.execute(
-                "INSERT INTO remessa (criada_em) VALUES (?)", (agora.isoformat(),)
-            ).lastrowid
-            self._con.executemany(
-                "INSERT INTO requerimento (remessa, inscricao, dados) VALUES (?, ?, ?)",
-                [(remessa, i, json.dumps(d, ensure_ascii=False)) for i, d in itens],
-            )
-            return remessa
-
     def lotes_em_remessa_pendente(self) -> dict[str, int]:
         """inscrição -> remessa já gerada e ainda não entregue (não pode entrar em outra)."""
         linhas = self._con.execute(
@@ -440,14 +458,6 @@ class Base:
             )
             self._con.execute("DELETE FROM remessa WHERE id = ? AND entregue_em IS NULL", (remessa,))
 
-    def remessa(self, remessa: int) -> RemessaRegistro | None:
-        r = self._con.execute(
-            "SELECT id, criada_em, entregue_em FROM remessa WHERE id = ?", (remessa,)
-        ).fetchone()
-        if r is None:
-            return None
-        return RemessaRegistro(r[0], datetime.fromisoformat(r[1]), date.fromisoformat(r[2]) if r[2] else None)
-
     def listar_remessas(self) -> list[tuple[RemessaRegistro, int]]:
         """Remessas da mais nova para a mais antiga, com a quantidade de requerimentos de cada uma."""
         linhas = self._con.execute(
@@ -459,12 +469,6 @@ class Base:
             (RemessaRegistro(i, datetime.fromisoformat(c), date.fromisoformat(e) if e else None), n)
             for i, c, e, n in linhas
         ]
-
-    def requerimentos_da_remessa(self, remessa: int) -> list[tuple[str, dict]]:
-        linhas = self._con.execute(
-            "SELECT inscricao, dados FROM requerimento WHERE remessa = ? ORDER BY id", (remessa,)
-        )
-        return [(i, json.loads(d)) for i, d in linhas]
 
     def criar_remessa_com_requerimentos(self, agora: datetime, itens: list[tuple[str, dict]]) -> int:
         """Cria a remessa e todos os requerimentos numa só transação (ou nada)."""

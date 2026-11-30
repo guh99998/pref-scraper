@@ -9,7 +9,14 @@ from pathlib import Path
 from pref_scraper.cli_comum import descrever
 from pref_scraper.titularidade.base import Base, LoteCadastro
 from pref_scraper.titularidade.configuracao import Empresa, Vendas
-from pref_scraper.titularidade.regras import MOTIVO_A_VENDA, Classificacao, Situacao, Titular, classificar
+from pref_scraper.titularidade.regras import (
+    MOTIVO_A_VENDA,
+    Classificacao,
+    Situacao,
+    Titular,
+    classificar,
+    normalizar_nome,
+)
 from pref_scraper.titularidade.requerimento_pdf import gerar_pdf, montar_dados, montar_dados_retorno
 from pref_scraper.titularidade.vendas import buscar_csv, ler_vendas, url_csv
 
@@ -123,6 +130,9 @@ class Servico:
             empresa=self.empresa.titular,
             hoje=hoje,
             a_venda=self.base.lote_a_venda(lote.empreendimento, lote.lote),
+            ignorado=self.base.motivo_ignorado(lote.empreendimento, lote.lote),
+            permutantes=self.empresa.permutantes,
+            cessao_de=normalizar_nome(self.base.cedente_da_cessao(lote.empreendimento, lote.lote)),
         )
 
     def atualizar_vendas(self, vendas: Vendas, buscar: Callable[[str], str] = buscar_csv) -> ResultadoVendas:

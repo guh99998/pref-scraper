@@ -25,7 +25,7 @@ Todos aceitam `--base` para trocar o caminho do banco. Códigos de saída: 0, 1,
 - **Entrada:** abas `Sheet1` e `Parceiros` do Excel colado do sistema da empresa, lidas pelos
   **nomes das colunas**. Erro de layout vira `PlanilhaError`.
 - **Elegíveis:** contratos Confirmado e Quitado. Distrato e Cancelado ficam fora.
-- **Campos obrigatórios:** nome, CPF/CNPJ, endereço e telefone. RG é opcional. Telefone só com a
+- **Campos obrigatórios:** nome, CPF/CNPJ e endereço. RG e telefone são opcionais (mudou em 06/11: cliente sem telefone segue normalmente). Telefone só com a
   máscara `( )` conta como vazio.
 - **Dívida:** separada da etapa do processo e relida a cada consulta. Só parcelas **vencidas**
   barram (`ha_debito_vencido`); a vencer não.

@@ -86,8 +86,16 @@ def test_mesmo_titular_portal_com_cnpj_colado_no_nome():
     assert mesmo_titular(Titular("EMPRESA EXEMPLO LTDA 11.222.333/0001-81", ""), EMPRESA)
 
 
+def test_mesmo_titular_cpf_do_nome_vale_mais_que_o_campo_de_documento_do_portal():
+    # o portal atualiza o nome (com o CPF) e deixa um documento antigo no campo CPF
+    portal = Titular("ANA MARIA SOUZA 11144477735", "11222333000181")
+    assert mesmo_titular(portal, Titular("Ana Maria Souza", "11144477735"))
+    assert not mesmo_titular(portal, EMPRESA)
+
+
 def test_mesmo_titular_cpf_colado_de_outra_pessoa_nao_casa():
-    assert not mesmo_titular(Titular("ANA MARIA SOUZA 52998224725", ""), Titular("Ana Maria Souza", "11144477735"))
+    outra = Titular("ANA MARIA SOUZA 52998224725", "")
+    assert not mesmo_titular(outra, Titular("Ana Maria Souza", "11144477735"))
 
 
 def test_mesmo_titular_nome_diferente_com_cpf_colado_nao_casa():
@@ -369,7 +377,8 @@ def test_cessao_confirmada_vira_apto_enquanto_o_portal_segue_no_cedente():
 
 
 def test_cessao_confirmada_com_divida_vira_vencido():
-    r = _classificar(consulta=consulta(dono=Titular("Outra Pessoa", ""), vencida=True), cessao_de="outra pessoa")
+    dono = Titular("Outra Pessoa", "")
+    r = _classificar(consulta=consulta(dono=dono, vencida=True), cessao_de="outra pessoa")
     assert r.situacao is Situacao.VENCIDO
 
 

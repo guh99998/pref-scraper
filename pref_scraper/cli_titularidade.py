@@ -193,6 +193,57 @@ def ignorar(
         banco.fechar()
 
 
+@app.command("cessao")
+def cessao(
+    lote: str | None = typer.Option(None, "--lote", "-l", help="Lote com a cessão conferida (ex.: B33)"),
+    empreendimento: str = typer.Option("Jardim dos Lagos", "--empreendimento", "-e", help="Nome na base"),
+    cedente: str = typer.Option(
+        "", "--cedente", help="Nome do cedente como está no portal (padrão: dono atual)"
+    ),
+    motivo: str = typer.Option("", "--motivo", help="Anotação (ex.: cessão para o novo comprador)"),
+    remover: bool = typer.Option(False, "--remover", help="Volta a tratar como possível cessão"),
+    listar: bool = typer.Option(False, "--listar", help="Mostra as cessões confirmadas"),
+    base: Path | None = OPCAO_BASE,
+):
+    """Confirma uma cessão conferida: enquanto o portal seguir no cedente, o lote é uma troca comum."""
+    iniciar("titularidade cessao", [])
+    if not listar and not lote:
+        uso_incorreto("Informe --lote (e --cedente, ou --remover). Para ver as cessões, use --listar.")
+    banco = _abrir(base)
+    try:
+        if listar:
+            itens = banco.cessoes_confirmadas()
+            for emp, cod, ced, mot in itens:
+                ui.resultado("+", cod, emp, f"cedente: {ced}" + (f" ({mot})" if mot else ""))
+            ui.aviso("*", plural(len(itens), "cessão confirmada", "cessões confirmadas"))
+            return
+        try:
+            codigo = normalizar_codigo_lote(lote)
+        except ValueError as e:
+            uso_incorreto(str(e))
+        if remover:
+            achou = banco.deixar_de_confirmar_cessao(empreendimento, codigo)
+            resultado = "volta a ser possível cessão" if achou else "não tinha cessão confirmada"
+            ui.aviso("+" if achou else "!", f"Lote {codigo}: {resultado}")
+            return
+        nome = cedente.strip()
+        if not nome:
+            chave = (empreendimento, codigo)
+            consulta = banco.ultima_consulta_valida(
+                next(
+                    (x.inscricao for x in banco.lotes() if (x.empreendimento, x.lote) == chave),
+                    "",
+                )
+            )
+            nome = consulta.dono.nome if consulta and consulta.dono else ""
+        if not nome:
+            uso_incorreto("Sem consulta do lote: informe o cedente com --cedente.")
+        banco.confirmar_cessao(empreendimento, codigo, nome, motivo.strip())
+        ui.aviso("+", f"Lote {codigo}: cessão confirmada (cedente: {nome})")
+    finally:
+        banco.fechar()
+
+
 @app.command("verificar")
 def verificar(
     limite: int | None = typer.Option(None, "--limite", min=1, help="Consulta no máximo N lotes"),
@@ -439,7 +490,9 @@ def painel(
     visivel: bool = OPCAO_VISIVEL,
     base: Path | None = OPCAO_BASE,
     config: Path | None = OPCAO_CONFIG,
-    admin: bool = typer.Option(False, "--admin", help="Modo administrador: libera a aba Dados (carga, contratos, correções)"),
+    admin: bool = typer.Option(
+        False, "--admin", help="Modo administrador: libera a aba Dados (carga, contratos, correções)"
+    ),
 ):
     """Abre o painel no navegador (só neste computador): consultas, documentos, planilhas e titularidade."""
     iniciar("painel", [("Porta", str(porta)), ("Modo", "administrador" if admin else "usuário")])

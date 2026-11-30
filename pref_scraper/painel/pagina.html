@@ -448,9 +448,9 @@ const TOKEN = new URLSearchParams(location.search).get("t") || "";
 const COR = {
   "apto": "var(--apto)", "retorno": "var(--retorno)", "concluído": "var(--concluido)", "vencido": "var(--vencido)",
   "revisão": "var(--revisao)", "aguardando": "var(--aguardando)",
-  "não verificado": "var(--nao-verificado)", "disponível": "var(--sem-cliente)",
+  "não verificado": "var(--nao-verificado)", "disponível": "var(--sem-cliente)", "ignorado": "var(--sem-cliente)",
 };
-const ORDEM = ["apto", "retorno", "vencido", "aguardando", "revisão", "não verificado", "disponível", "concluído"];
+const ORDEM = ["apto", "retorno", "vencido", "aguardando", "revisão", "não verificado", "disponível", "concluído", "ignorado"];
 const ABAS = ["titularidade", "imovel", "planilha", "dados"];
 const NOMES = {
   verificar: "Verificação no portal", gerar: "Geração da remessa", imovel: "Consulta do imóvel",

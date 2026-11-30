@@ -17,7 +17,7 @@ from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer, 
 
 from pref_scraper.titularidade.base import LoteCadastro
 from pref_scraper.titularidade.configuracao import Empresa
-from pref_scraper.titularidade.regras import Contrato, Titular
+from pref_scraper.titularidade.regras import Contrato, Titular, _digitos
 
 MESES = [
     "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",

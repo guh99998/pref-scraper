@@ -87,11 +87,13 @@ _DOC_NO_FIM_DO_NOME = re.compile(
 
 
 def _separar_doc_do_nome(titular: Titular) -> Titular:
-    """O portal costuma gravar o CPF/CNPJ colado no fim do nome; separa os dois."""
+    """O portal costuma gravar o CPF/CNPJ colado no fim do nome; separa os dois.
+
+    O documento do nome vale mais que o campo de documento, que pode ficar com um valor antigo."""
     achado = _DOC_NO_FIM_DO_NOME.search(titular.nome or "")
     if not achado:
         return titular
-    return Titular(titular.nome[: achado.start()], titular.doc or achado.group(1))
+    return Titular(titular.nome[: achado.start()], achado.group(1))
 
 
 def mesmo_titular(a: Titular, b: Titular) -> bool:

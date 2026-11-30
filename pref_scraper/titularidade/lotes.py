@@ -21,19 +21,11 @@ def extrair_lotes(texto: str | None) -> list[str]:
 _CODIGO = re.compile(r"([A-Za-z])\s*-?\s*(\d{1,2})")
 
 
-def normalizar_codigo_lote(texto: str | None) -> str:
-    """'j16', 'J 16' ou 'J-16' viram 'J16'. Levanta ValueError (mensagem pronta) se não for um lote."""
-    m = _CODIGO.fullmatch((texto or "").strip())
-    if not m:
-        raise ValueError(f"Código de lote inválido: {texto!r}. Use a quadra e o número, como J16.")
-    return f"{m.group(1).upper()}{m.group(2).zfill(2)}"
-
-
 _CODIGO = re.compile(r"([A-Za-z])\s*-?\s*(\d{1,2})")
 
 
 def normalizar_codigo_lote(texto: str | None) -> str:
-    """'j16', 'J 16' ou 'J-16' viram 'J16'. Levanta ValueError (mensagem para o usuário) se não for um lote."""
+    """'j16', 'J 16' ou 'J-16' viram 'J16'. Levanta ValueError (mensagem ao usuário) se não for um lote."""
     m = _CODIGO.fullmatch((texto or "").strip())
     if not m:
         raise ValueError(f"Código de lote inválido: {texto!r}. Use a quadra e o número, como J16.")
