@@ -1,0 +1,203 @@
+"""Leitura da planilha colada do sistema da empresa (abas Sheet1 e Parceiros) e comparação com a base."""
+
+import re
+import unicodedata
+from dataclasses import dataclass
+from pathlib import Path
+
+import pandas as pd
+
+from pref_scraper.planilha import PlanilhaError
+from pref_scraper.titularidade.base import Base, ContratoLinha, ParceiroLinha
+from pref_scraper.titularidade.lotes import extrair_lotes
+from pref_scraper.titularidade.regras import SITUACOES_ATIVAS, normalizar_nome
+
+ABA_CONTRATOS = "Sheet1"
+ABA_PARCEIROS = "Parceiros"
+
+# nome canônico -> variações aceitas (já normalizadas por _chave)
+_COLUNAS_CONTRATOS = {
+    "Nº contrato": ["no contrato", "n contrato", "numero contrato"],
+    "Situação": ["situacao"],
+    "Parceiro/Resp. finan.": ["parceiro resp finan"],
+    "Nome empreendimento": ["nome empreendimento"],
+    "Unidades do Contrato": ["unidades do contrato"],
+}
+_COLUNAS_PARCEIROS = {
+    "Código": ["codigo"],
+    "Nome/Razão social do parceiro": ["nome razao social do parceiro"],
+    "CPF/CNPJ": ["cpf cnpj"],
+    "RG": ["rg"],
+    "Telefone 1": ["telefone 1"],
+    "Cidade": ["cidade"],
+    "UF": ["uf"],
+    "CEP": ["cep"],
+    "Logradouro": ["logradouro"],
+    "Número": ["numero"],
+    "Bairro": ["bairro"],
+    "Complemento": ["complemento"],
+}
+
+
+@dataclass
+class PlanilhaContratos:
+    parceiros: list[ParceiroLinha]
+    contratos: list[ContratoLinha]
+    ignorados: int = 0  # contratos fora das situações elegíveis (distrato, cancelado...)
+
+
+@dataclass(frozen=True)
+class Divergencia:
+    tipo: str
+    lote: str
+    detalhe: str
+
+
+def _chave(texto) -> str:
+    sem = unicodedata.normalize("NFKD", str(texto))
+    sem = "".join(c for c in sem if unicodedata.category(c) != "Mn")
+    return " ".join(re.sub(r"[^a-z0-9]+", " ", sem.lower()).split())
+
+
+def _texto(valor) -> str:
+    if valor is None or (isinstance(valor, float) and pd.isna(valor)) or valor is pd.NA:
+        return ""
+    texto = str(valor).strip().replace("\xa0", " ").strip()
+    return texto[:-2] if re.fullmatch(r"\d+\.0", texto) else texto
+
+
+def _ler_aba(arquivo: Path, aba: str, colunas: dict[str, list[str]]) -> pd.DataFrame:
+    try:
+        df = pd.read_excel(arquivo, sheet_name=aba, dtype=object)
+    except ValueError as e:
+        if "Worksheet" in str(e) or "not found" in str(e):
+            raise PlanilhaError(f"Aba '{aba}' não encontrada em {arquivo.name}") from e
+        raise PlanilhaError(f"Não foi possível ler a aba '{aba}': {e}") from e
+    except Exception as e:
+        raise PlanilhaError(f"Não foi possível ler a planilha: {e}") from e
+
+    por_chave = {_chave(c): c for c in df.columns}
+    renomear = {}
+    for canonico, variacoes in colunas.items():
+        achada = next((por_chave[v] for v in [_chave(canonico), *variacoes] if v in por_chave), None)
+        if achada is None:
+            disponiveis = ", ".join(str(c) for c in df.columns)
+            raise PlanilhaError(
+                f"Coluna '{canonico}' não encontrada na aba '{aba}'. Colunas disponíveis: {disponiveis}"
+            )
+        renomear[achada] = canonico
+    return df.rename(columns=renomear)[list(colunas)]
+
+
+def montar_endereco(logradouro, numero, bairro, cep, cidade, uf, complemento) -> str:
+    """Mesmo formato da aba Dados da planilha atual; sem logradouro, o endereço é vazio."""
+    if not _texto(logradouro):
+        return ""
+    numero_txt = f", nº {_texto(numero)}" if _texto(numero) else ""
+    complemento_txt = f", {_texto(complemento)}" if _texto(complemento) else ""
+    bairro_txt = f" - {_texto(bairro)}" if _texto(bairro) else ""
+    return (
+        f"{_texto(logradouro)}{numero_txt}{complemento_txt}{bairro_txt} | CEP:{_texto(cep)} "
+        f"Cidade: {_texto(cidade)}/{_texto(uf)}"
+    )
+
+
+def _unidade_legivel(texto: str) -> tuple[list[str], bool]:
+    """(lotes, legível). Cada trecho separado por '/' precisa conter um lote."""
+    trechos = [t for t in texto.split("/") if t.strip()]
+    lotes = extrair_lotes(texto)
+    legivel = bool(lotes) and all(extrair_lotes(t) for t in trechos)
+    return lotes, legivel
+
+
+def ler_planilha(arquivo) -> PlanilhaContratos:
+    arquivo = Path(arquivo)
+    if not arquivo.exists():
+        raise PlanilhaError(f"Arquivo não encontrado: {arquivo}")
+    if arquivo.suffix.lower() != ".xlsx":
+        raise PlanilhaError(f"Formato não suportado ({arquivo.suffix}): use um arquivo .xlsx")
+
+    df_parceiros = _ler_aba(arquivo, ABA_PARCEIROS, _COLUNAS_PARCEIROS)
+    df_contratos = _ler_aba(arquivo, ABA_CONTRATOS, _COLUNAS_CONTRATOS)
+
+    parceiros = [
+        ParceiroLinha(
+            codigo=_texto(r["Código"]),
+            nome=_texto(r["Nome/Razão social do parceiro"]),
+            doc=_texto(r["CPF/CNPJ"]),
+            rg=_texto(r["RG"]),
+            endereco=montar_endereco(
+                r["Logradouro"], r["Número"], r["Bairro"], r["CEP"], r["Cidade"], r["UF"], r["Complemento"]
+            ),
+            telefone=_texto(r["Telefone 1"]),
+        )
+        for _, r in df_parceiros.iterrows()
+        if _texto(r["Código"])
+    ]
+
+    contratos, ignorados = [], 0
+    for _, r in df_contratos.iterrows():
+        numero = _texto(r["Nº contrato"])
+        if not numero:
+            continue
+        if normalizar_nome(_texto(r["Situação"])) not in SITUACOES_ATIVAS:
+            ignorados += 1
+            continue
+        unidades = _texto(r["Unidades do Contrato"])
+        lotes, legivel = _unidade_legivel(unidades)
+        contratos.append(
+            ContratoLinha(
+                numero=numero,
+                situacao=_texto(r["Situação"]),
+                parceiro=_texto(r["Parceiro/Resp. finan."]),
+                empreendimento=_texto(r["Nome empreendimento"]),
+                unidades=unidades,
+                lotes=lotes,
+                legivel=legivel,
+            )
+        )
+    if not contratos:
+        raise PlanilhaError("Nenhum contrato elegível encontrado na planilha")
+    return PlanilhaContratos(parceiros, contratos, ignorados)
+
+
+def comparar(base: Base, planilha: PlanilhaContratos) -> list[Divergencia]:
+    """Lista o que a nova planilha tem de diferente do cadastro e da última importação. Não grava nada."""
+    divergencias: list[Divergencia] = []
+    nomes = {p.codigo: p.nome for p in planilha.parceiros}
+    cadastro = {(item.empreendimento, item.lote) for item in base.lotes()}
+
+    por_lote: dict[tuple[str, str], list[ContratoLinha]] = {}
+    for c in planilha.contratos:
+        if not c.legivel:
+            divergencias.append(Divergencia("unidade ilegível", "", f"contrato {c.numero}: '{c.unidades}'"))
+        for lote in c.lotes:
+            por_lote.setdefault((c.empreendimento, lote), []).append(c)
+            if (c.empreendimento, lote) not in cadastro:
+                divergencias.append(
+                    Divergencia("lote fora do cadastro", lote, f"contrato {c.numero} cita lote sem cadastro")
+                )
+
+    for chave, lista in por_lote.items():
+        if len(lista) > 1:
+            numeros = ", ".join(c.numero for c in lista)
+            divergencias.append(Divergencia("mais de um contrato", chave[1], f"contratos {numeros}"))
+
+    for item in base.lotes():
+        chave = (item.empreendimento, item.lote)
+        novos = por_lote.get(chave, [])
+        if not novos:
+            divergencias.append(Divergencia("sem cliente", item.lote, "nenhum contrato ativo"))
+            continue
+        antigos = base.contratos_do_lote(item.empreendimento, item.lote)
+        if antigos and len(novos) == 1:
+            antes = antigos[0].cliente.nome
+            depois = nomes.get(novos[0].parceiro, "")
+            if normalizar_nome(antes) != normalizar_nome(depois):
+                divergencias.append(
+                    Divergencia("cliente mudou", item.lote, f"'{antes}' na importação anterior, '{depois}' agora")
+                )
+    return sorted(divergencias, key=lambda d: (d.tipo, d.lote))
+
+
+__all__ = ["Divergencia", "PlanilhaContratos", "comparar", "ler_planilha", "montar_endereco"]

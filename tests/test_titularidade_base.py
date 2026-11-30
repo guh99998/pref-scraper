@@ -183,3 +183,14 @@ def test_backup_copia_a_base(base):
     con = sqlite3.connect(destino)
     assert con.execute("SELECT COUNT(*) FROM lote").fetchone()[0] == 1
     con.close()
+
+
+def test_unidade_ilegivel_do_contrato_marca_o_lote(base):
+    base.substituir_contratos(
+        [parceiro()],
+        [ContratoLinha("10", "Confirmado", "1", EMP, "QUADRA A LOTE 01 / LOTE 02", ["A01"], legivel=False)],
+        "a.xlsx",
+        AGORA,
+    )
+    assert base.unidade_legivel(EMP, "A01") is False
+    assert base.unidade_legivel(EMP, "A02") is True

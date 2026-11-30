@@ -23,7 +23,8 @@ CREATE TABLE parceiro (
 );
 CREATE TABLE contrato (
     numero TEXT PRIMARY KEY, situacao TEXT NOT NULL, parceiro TEXT NOT NULL,
-    empreendimento TEXT NOT NULL, unidades TEXT NOT NULL
+    empreendimento TEXT NOT NULL, unidades TEXT NOT NULL,
+    legivel INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE contrato_lote (
     numero TEXT NOT NULL, empreendimento TEXT NOT NULL, lote TEXT NOT NULL,
@@ -74,6 +75,7 @@ class ContratoLinha:
     empreendimento: str
     unidades: str
     lotes: list[str]
+    legivel: bool = True
 
 
 @dataclass(frozen=True)
@@ -169,8 +171,8 @@ class Base:
             )
             for c in contratos:
                 self._con.execute(
-                    "INSERT INTO contrato VALUES (?, ?, ?, ?, ?)",
-                    (c.numero, c.situacao, c.parceiro, c.empreendimento, c.unidades),
+                    "INSERT INTO contrato VALUES (?, ?, ?, ?, ?, ?)",
+                    (c.numero, c.situacao, c.parceiro, c.empreendimento, c.unidades, int(c.legivel)),
                 )
                 self._con.executemany(
                     "INSERT OR IGNORE INTO contrato_lote VALUES (?, ?, ?)",
@@ -201,6 +203,15 @@ class Base:
             Contrato(r[0], r[1], Cliente(r[2] or "", r[3] or "", r[4] or "", r[5] or "", r[6]))
             for r in linhas
         ]
+
+    def unidade_legivel(self, empreendimento: str, lote: str) -> bool:
+        """False se algum contrato do lote tem trecho de unidade que não foi possível ler."""
+        r = self._con.execute(
+            """SELECT COUNT(*) FROM contrato_lote cl JOIN contrato c ON c.numero = cl.numero
+               WHERE cl.empreendimento = ? AND cl.lote = ? AND c.legivel = 0""",
+            (empreendimento, lote),
+        ).fetchone()
+        return r[0] == 0
 
     # --- consultas ao portal (histórico, só acrescenta) ---------------------------------------------
 
