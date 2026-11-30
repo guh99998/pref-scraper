@@ -329,6 +329,18 @@ class Base:
             return None
         return RemessaRegistro(r[0], datetime.fromisoformat(r[1]), date.fromisoformat(r[2]) if r[2] else None)
 
+    def listar_remessas(self) -> list[tuple[RemessaRegistro, int]]:
+        """Remessas da mais nova para a mais antiga, com a quantidade de requerimentos de cada uma."""
+        linhas = self._con.execute(
+            """SELECT r.id, r.criada_em, r.entregue_em, COUNT(q.id)
+               FROM remessa r LEFT JOIN requerimento q ON q.remessa = r.id
+               GROUP BY r.id ORDER BY r.id DESC"""
+        )
+        return [
+            (RemessaRegistro(i, datetime.fromisoformat(c), date.fromisoformat(e) if e else None), n)
+            for i, c, e, n in linhas
+        ]
+
     def requerimentos_da_remessa(self, remessa: int) -> list[tuple[str, dict]]:
         linhas = self._con.execute(
             "SELECT inscricao, dados FROM requerimento WHERE remessa = ? ORDER BY id", (remessa,)
