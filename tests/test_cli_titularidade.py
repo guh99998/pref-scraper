@@ -240,3 +240,37 @@ def test_verificar_mostra_resumo_por_situacao(tmp_path, base_arg, config_arg, po
     migrar_antes(tmp_path, base_arg)
     r = rodar("verificar", *base_arg, *config_arg)
     assert "sem cliente" in r.output  # lotes da empresa, sem contrato importado
+
+
+# --- relatorio -------------------------------------------------------------------------------------
+
+
+def test_relatorio_grava_o_excel_e_mostra_o_resumo(tmp_path, base_arg, config_arg):
+    migrar_antes(tmp_path, base_arg)
+    destino = tmp_path / "saida" / "controle.xlsx"
+    r = rodar("relatorio", "--saida", str(destino), *base_arg, *config_arg)
+    assert r.exit_code == 0, r.output
+    assert destino.exists() and "2 lotes" in r.output
+    assert openpyxl.load_workbook(destino).sheetnames[0] == "Resumo"
+
+
+def test_relatorio_exige_extensao_xlsx(tmp_path, base_arg, config_arg):
+    migrar_antes(tmp_path, base_arg)
+    r = rodar("relatorio", "--saida", str(tmp_path / "controle.csv"), *base_arg, *config_arg)
+    assert r.exit_code == 2 and "xlsx" in r.output
+
+
+def test_relatorio_com_arquivo_aberto_no_excel_e_uso_incorreto(tmp_path, base_arg, config_arg, monkeypatch):
+    migrar_antes(tmp_path, base_arg)
+
+    def recusa(*a, **k):
+        raise PermissionError("em uso")
+
+    monkeypatch.setattr(cli_titularidade, "gravar_relatorio", recusa)
+    r = rodar("relatorio", "--saida", str(tmp_path / "c.xlsx"), *base_arg, *config_arg)
+    assert r.exit_code == 2 and "aberto" in r.output
+
+
+def test_relatorio_sem_base_migrada(tmp_path, base_arg, config_arg):
+    r = rodar("relatorio", "--saida", str(tmp_path / "c.xlsx"), *base_arg, *config_arg)
+    assert r.exit_code == 2 and "migrar" in r.output

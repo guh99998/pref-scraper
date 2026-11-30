@@ -15,6 +15,7 @@ from pref_scraper.titularidade.base import Base
 from pref_scraper.titularidade.configuracao import ConfiguracaoError, carregar
 from pref_scraper.titularidade.importacao import comparar, ler_planilha
 from pref_scraper.titularidade.migracao import migrar as migrar_planilhas
+from pref_scraper.titularidade.relatorio import gravar_relatorio, montar_linhas
 from pref_scraper.titularidade.servico import Servico
 
 app = typer.Typer(help="Troca de titularidade do IPTU dos lotes vendidos.", no_args_is_help=True)
@@ -161,3 +162,37 @@ def verificar(
     finally:
         banco.fechar()
     contagem.finalizar()
+
+
+@app.command("relatorio")
+def relatorio(
+    saida: Path = typer.Option(..., "--saida", "-o", help="Excel de saída (.xlsx), só para consulta"),
+    base: Path | None = OPCAO_BASE,
+    config: Path | None = OPCAO_CONFIG,
+):
+    """Gera o Excel com o resumo e uma aba por situação."""
+    if saida.suffix.lower() != ".xlsx":
+        uso_incorreto(f"Saída deve ser um arquivo .xlsx (recebido: {saida.suffix or 'sem extensão'})")
+    iniciar("titularidade relatorio", [("Saída", str(saida))])
+    try:
+        empresa = carregar(config or config_padrao())
+    except ConfiguracaoError as e:
+        uso_incorreto(str(e))
+
+    banco = _abrir(base)
+    try:
+        if not banco.lotes():
+            uso_incorreto("A base está vazia. Rode 'titularidade migrar' antes de gerar o relatório.")
+        hoje = datetime.now().date()
+        servico = Servico(banco, empresa.titular)
+        linhas = montar_linhas(servico, hoje)
+        try:
+            gravar_relatorio(linhas, saida, hoje)
+        except PermissionError:
+            uso_incorreto(f"Não foi possível gravar {saida}: feche o arquivo se ele estiver aberto no Excel.")
+        dias = servico.dias_desde_importacao(hoje)
+    finally:
+        banco.fechar()
+    ui.aviso("+", f"{plural(len(linhas), 'lote', 'lotes')} em {saida}")
+    if dias:
+        ui.aviso("*", f"Contratos importados há {plural(dias, 'dia', 'dias')}")
