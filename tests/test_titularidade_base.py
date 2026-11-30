@@ -193,3 +193,10 @@ def test_unidade_ilegivel_do_contrato_marca_o_lote(base):
     )
     assert base.unidade_legivel(EMP, "A01") is False
     assert base.unidade_legivel(EMP, "A02") is True
+
+
+def test_consultado_em_devolve_a_data_da_ultima_consulta_valida(base):
+    assert base.consultado_em("I1") is None
+    base.registrar_consulta("I1", AGORA, Titular("E", ""), False)
+    base.registrar_consulta("I1", datetime(2026, 11, 5), None, None, erro="fora")
+    assert base.consultado_em("I1") == AGORA

@@ -250,6 +250,13 @@ class Base:
         ).fetchone()
         return Consulta(Titular(r[0], r[1] or ""), bool(r[2])) if r else None
 
+    def consultado_em(self, inscricao: str) -> datetime | None:
+        r = self._con.execute(
+            "SELECT data FROM consulta_portal WHERE inscricao = ? AND ok = 1 ORDER BY id DESC LIMIT 1",
+            (inscricao,),
+        ).fetchone()
+        return datetime.fromisoformat(r[0]) if r else None
+
     def ultimo_erro(self, inscricao: str) -> str | None:
         """Erro da consulta mais recente, se ela falhou."""
         r = self._con.execute(
