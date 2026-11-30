@@ -1,13 +1,26 @@
 """Orquestra base, portal e regras. O portal entra por parâmetro, para testar com um falso."""
 
+import os
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime
+from pathlib import Path
 
 from pref_scraper.cli_comum import descrever
 from pref_scraper.titularidade.base import Base, LoteCadastro
 from pref_scraper.titularidade.configuracao import Empresa
-from pref_scraper.titularidade.regras import Classificacao, Titular, classificar
+from pref_scraper.titularidade.regras import Classificacao, Situacao, Titular, classificar
+from pref_scraper.titularidade.requerimento_pdf import gerar_pdf, montar_dados
+
+LIMITE_DIAS_DADOS_ANTIGOS = 7
+
+
+class DadosAntigosError(Exception):
+    """Contratos importados há tempo demais (ou nunca) para gerar requerimentos."""
+
+
+class EnvioInvalidoError(Exception):
+    """Registro de entrega inválido (remessa inexistente, já entregue, lote fora da remessa)."""
 
 
 @dataclass
@@ -18,11 +31,43 @@ class ResumoVerificacao:
     restantes: int = 0
 
 
+@dataclass
+class ResultadoGeracao:
+    remessa: int | None = None
+    pdf: Path | None = None
+    incluidos: list[LoteCadastro] = field(default_factory=list)
+    excluidos: list[tuple[LoteCadastro, Classificacao]] = field(default_factory=list)
+    erros: list[tuple[LoteCadastro, str]] = field(default_factory=list)
+
+
+@dataclass
+class ResultadoEnvio:
+    enviados: int
+    exceto: list[str]
+    avisos: list[str]
+
+
 class Servico:
     def __init__(self, base: Base, empresa: Empresa, agora: Callable[[], datetime] = datetime.now):
         self.base = base
         self.empresa = empresa
         self._agora = agora
+
+    def _consultar(self, portal, lote: LoteCadastro) -> tuple[bool, str]:
+        """Consulta o portal e grava o resultado na hora. Erro é registrado e nunca vira 'sem dívida'."""
+        try:
+            info = portal.obter_informacoes(lote.inscricao)
+        except Exception as e:
+            detalhe = descrever(e)
+            self.base.registrar_consulta(lote.inscricao, self._agora(), None, None, erro=detalhe)
+            return False, detalhe
+        self.base.registrar_consulta(
+            lote.inscricao,
+            self._agora(),
+            Titular(info.nome_proprietario, info.doc_proprietario),
+            info.existe_debito,
+        )
+        return True, ""
 
     def verificar(
         self,
@@ -45,24 +90,13 @@ class Servico:
             pendentes = pendentes[:limite]
 
         for lote in pendentes:
-            try:
-                info = portal.obter_informacoes(lote.inscricao)
-            except Exception as e:
-                detalhe = descrever(e)
-                self.base.registrar_consulta(lote.inscricao, self._agora(), None, None, erro=detalhe)
+            ok, detalhe = self._consultar(portal, lote)
+            if ok:
+                resumo.ok += 1
+            else:
                 resumo.erros += 1
-                if ao_consultar:
-                    ao_consultar(lote, False, detalhe)
-                continue
-            self.base.registrar_consulta(
-                lote.inscricao,
-                self._agora(),
-                Titular(info.nome_proprietario, info.doc_proprietario),
-                info.existe_debito,
-            )
-            resumo.ok += 1
             if ao_consultar:
-                ao_consultar(lote, True, "")
+                ao_consultar(lote, ok, detalhe)
         return resumo
 
     def classificar_lote(self, lote: LoteCadastro, hoje: date) -> Classificacao:
@@ -78,3 +112,92 @@ class Servico:
     def dias_desde_importacao(self, hoje: date) -> int | None:
         imp = self.base.ultima_importacao()
         return None if imp is None else (hoje - imp.data.date()).days
+
+    # --- remessa -----------------------------------------------------------------------------------
+
+    def gerar(
+        self,
+        portal,
+        pasta,
+        hoje: date,
+        aceitar_dados_antigos: bool = False,
+        ao_consultar: Callable[[LoteCadastro, bool, str], None] | None = None,
+    ) -> ResultadoGeracao:
+        """Reconsulta os aptos no portal e cria remessa + PDF só com quem continua apto agora.
+
+        O requerimento declara o imóvel sem dívidas "até a presente data": uma consulta de dias
+        anteriores nunca basta, e erro na reconsulta deixa o lote de fora.
+        """
+        dias = self.dias_desde_importacao(hoje)
+        if dias is None:
+            raise DadosAntigosError("Nenhuma importação de contratos feita: rode 'titularidade importar'.")
+        if dias > LIMITE_DIAS_DADOS_ANTIGOS and not aceitar_dados_antigos:
+            raise DadosAntigosError(
+                f"Última importação há {dias} dias (limite de {LIMITE_DIAS_DADOS_ANTIGOS}): importe de novo "
+                "ou use --aceitar-dados-antigos."
+            )
+
+        resultado = ResultadoGeracao()
+        candidatos = [
+            lote for lote in self.base.lotes() if self.classificar_lote(lote, hoje).situacao is Situacao.APTO
+        ]
+        for lote in candidatos:
+            ok, detalhe = self._consultar(portal, lote)  # grava a consulta de agora
+            if ao_consultar:
+                ao_consultar(lote, ok, detalhe)
+            if not ok:
+                resultado.erros.append((lote, detalhe))
+                continue
+            situacao = self.classificar_lote(lote, hoje)
+            if situacao.situacao is Situacao.APTO:
+                resultado.incluidos.append(lote)
+            else:
+                resultado.excluidos.append((lote, situacao))
+        if not resultado.incluidos:
+            return resultado
+
+        dados = []
+        for lote in resultado.incluidos:
+            (contrato,) = self.base.contratos_do_lote(lote.empreendimento, lote.lote)  # apto: um só contrato
+            dados.append(montar_dados(lote, contrato, hoje))
+
+        pasta = Path(pasta)
+        pasta.mkdir(parents=True, exist_ok=True)
+        provisorio = pasta / f".remessa-{os.getpid()}.pdf.tmp"
+        try:
+            gerar_pdf(dados, self.empresa, provisorio)
+            remessa = self.base.criar_remessa_com_requerimentos(
+                self._agora(), [(d.inscricao, d.como_dict()) for d in dados]
+            )
+            definitivo = pasta / f"remessa-{remessa}.pdf"
+            os.replace(provisorio, definitivo)
+        finally:
+            provisorio.unlink(missing_ok=True)
+        resultado.remessa, resultado.pdf = remessa, definitivo
+        return resultado
+
+    def registrar_envio(self, remessa: int, data: date, exceto: list[str] = ()) -> ResultadoEnvio:
+        registro = self.base.remessa(remessa)
+        if registro is None:
+            raise EnvioInvalidoError(f"Remessa {remessa} não existe")
+        if registro.entregue_em:
+            raise EnvioInvalidoError(f"Remessa {remessa} já foi entregue em {registro.entregue_em:%d/%m/%Y}")
+
+        por_inscricao = {lote.inscricao: lote.lote for lote in self.base.lotes()}
+        da_remessa = {
+            por_inscricao.get(inscricao, inscricao): inscricao
+            for inscricao, _ in self.base.requerimentos_da_remessa(remessa)
+        }
+        codigos = [c.strip().upper() for c in exceto if c.strip()]
+        fora = [c for c in codigos if c not in da_remessa]
+        if fora:
+            raise EnvioInvalidoError(f"Lote(s) fora da remessa {remessa}: {', '.join(fora)}")
+
+        self.base.registrar_entrega(remessa, data, [da_remessa[c] for c in codigos])
+        avisos = []
+        if data != registro.criada_em.date():
+            avisos.append(
+                f"A remessa foi gerada em {registro.criada_em:%d/%m/%Y} e entregue em {data:%d/%m/%Y}: "
+                "a declaração de 'sem dívidas até a presente data' ficou defasada."
+            )
+        return ResultadoEnvio(len(da_remessa) - len(set(codigos)), sorted(set(codigos)), avisos)

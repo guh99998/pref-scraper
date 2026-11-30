@@ -49,6 +49,20 @@ CREATE INDEX ix_requerimento ON requerimento (inscricao);
 
 
 @dataclass(frozen=True)
+class RemessaRegistro:
+    id: int
+    criada_em: datetime
+    entregue_em: date | None
+
+
+@dataclass(frozen=True)
+class RemessaRegistro:
+    id: int
+    criada_em: datetime
+    entregue_em: date | None
+
+
+@dataclass(frozen=True)
 class LoteCadastro:
     inscricao: str
     empreendimento: str
@@ -278,6 +292,55 @@ class Base:
         with self._con:
             cur = self._con.execute("INSERT INTO remessa (criada_em) VALUES (?)", (agora.isoformat(),))
             return cur.lastrowid
+
+    def criar_remessa_com_requerimentos(self, agora: datetime, itens: list[tuple[str, dict]]) -> int:
+        """Cria a remessa e todos os requerimentos numa só transação (ou nada)."""
+        with self._con:
+            remessa = self._con.execute(
+                "INSERT INTO remessa (criada_em) VALUES (?)", (agora.isoformat(),)
+            ).lastrowid
+            self._con.executemany(
+                "INSERT INTO requerimento (remessa, inscricao, dados) VALUES (?, ?, ?)",
+                [(remessa, i, json.dumps(d, ensure_ascii=False)) for i, d in itens],
+            )
+            return remessa
+
+    def remessa(self, remessa: int) -> RemessaRegistro | None:
+        r = self._con.execute("SELECT id, criada_em, entregue_em FROM remessa WHERE id = ?", (remessa,)).fetchone()
+        if r is None:
+            return None
+        return RemessaRegistro(r[0], datetime.fromisoformat(r[1]), date.fromisoformat(r[2]) if r[2] else None)
+
+    def requerimentos_da_remessa(self, remessa: int) -> list[tuple[str, dict]]:
+        linhas = self._con.execute(
+            "SELECT inscricao, dados FROM requerimento WHERE remessa = ? ORDER BY id", (remessa,)
+        )
+        return [(i, json.loads(d)) for i, d in linhas]
+
+    def criar_remessa_com_requerimentos(self, agora: datetime, itens: list[tuple[str, dict]]) -> int:
+        """Cria a remessa e todos os requerimentos numa só transação (ou nada)."""
+        with self._con:
+            cur = self._con.execute("INSERT INTO remessa (criada_em) VALUES (?)", (agora.isoformat(),))
+            remessa = cur.lastrowid
+            self._con.executemany(
+                "INSERT INTO requerimento (remessa, inscricao, dados) VALUES (?, ?, ?)",
+                [(remessa, i, json.dumps(d, ensure_ascii=False)) for i, d in itens],
+            )
+            return remessa
+
+    def remessa(self, remessa: int) -> RemessaRegistro | None:
+        r = self._con.execute(
+            "SELECT id, criada_em, entregue_em FROM remessa WHERE id = ?", (remessa,)
+        ).fetchone()
+        if r is None:
+            return None
+        return RemessaRegistro(r[0], datetime.fromisoformat(r[1]), date.fromisoformat(r[2]) if r[2] else None)
+
+    def requerimentos_da_remessa(self, remessa: int) -> list[tuple[str, dict]]:
+        linhas = self._con.execute(
+            "SELECT inscricao, dados FROM requerimento WHERE remessa = ? ORDER BY id", (remessa,)
+        )
+        return [(i, json.loads(d)) for i, d in linhas]
 
     def registrar_requerimento(self, remessa: int, inscricao: str, dados: dict):
         with self._con:

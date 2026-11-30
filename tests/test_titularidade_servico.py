@@ -142,3 +142,146 @@ def test_idade_sem_importacao_e_none(tmp_path):
 
 def _lote(base, codigo):
     return next(item for item in base.lotes() if item.lote == codigo)
+
+
+# --- gerar remessa e registrar entrega -------------------------------------------------------------
+
+from pref_scraper.titularidade.servico import DadosAntigosError, EnvioInvalidoError  # noqa: E402
+
+
+def portal_com(**por_lote):
+    respostas = portal_padrao().respostas
+    for codigo, resposta in por_lote.items():
+        respostas[INS[codigo]] = resposta
+    return PortalFalso(respostas)
+
+
+def test_gerar_inclui_so_aptos_reconsultados_e_cria_remessa_e_pdf(servico, base, tmp_path):
+    servico.verificar(portal_padrao())
+    portal = portal_padrao()
+    r = servico.gerar(portal, tmp_path / "saida", HOJE)
+    assert [x.lote for x in r.incluidos] == ["A01", "A02"]
+    assert sorted(portal.consultadas) == sorted([INS["A01"], INS["A02"]])  # reconsultou só os aptos
+    assert r.pdf.name == f"remessa-{r.remessa}.pdf" and r.pdf.exists()
+    assert base.envio_do_lote(INS["A01"]) is None  # só vira envio depois do `enviado`
+
+
+def test_gerar_guarda_copia_dos_dados_usados(servico, base, tmp_path):
+    servico.verificar(portal_padrao())
+    r = servico.gerar(portal_padrao(), tmp_path, HOJE)
+    itens = dict(base.requerimentos_da_remessa(r.remessa))
+    assert itens[INS["A01"]]["cliente"]["nome"] == "Ana Souza"
+    assert itens[INS["A01"]]["data"] == "2026-11-04"
+
+
+def test_gerar_exclui_quem_ficou_com_divida_na_reconsulta(servico, base, tmp_path):
+    servico.verificar(portal_padrao())
+    portal = portal_com(A02=info("EMPRESA EXEMPLO LTDA", "11.222.333/0001-81", debito=True))
+    r = servico.gerar(portal, tmp_path, HOJE)
+    assert [x.lote for x in r.incluidos] == ["A01"]
+    assert [(lote.lote, c.situacao) for lote, c in r.excluidos] == [("A02", Situacao.VENCIDO)]
+
+
+def test_gerar_exclui_quem_deu_erro_na_reconsulta_mesmo_com_consulta_antiga(servico, base, tmp_path):
+    # consulta válida de ontem: não pode ser usada, o documento declara "sem dívidas até a presente data"
+    for codigo in ("A01", "A02"):
+        base.registrar_consulta(INS[codigo], datetime(2026, 11, 3, 9), EMPRESA.titular, False)
+    portal = portal_com(A01=RuntimeError("fora do ar"))
+    r = servico.gerar(portal, tmp_path, HOJE)
+    assert [x.lote for x in r.incluidos] == ["A02"]
+    assert [lote.lote for lote, _ in r.erros] == ["A01"]
+
+
+def test_gerar_nunca_usa_consulta_de_ontem_sem_reconsultar(servico, base, tmp_path):
+    for codigo in ("A01", "A02"):
+        base.registrar_consulta(INS[codigo], datetime(2026, 11, 3, 9), EMPRESA.titular, False)
+    portal = portal_padrao()
+    servico.gerar(portal, tmp_path, HOJE)
+    assert sorted(portal.consultadas) == sorted([INS["A01"], INS["A02"]])
+
+
+def test_gerar_sem_aptos_nao_cria_remessa_nem_pdf(servico, base, tmp_path):
+    r = servico.gerar(portal_padrao(), tmp_path, HOJE)  # nada verificado: ninguém é apto
+    assert r.remessa is None and r.pdf is None and r.incluidos == []
+    assert not base.tem_remessas() and not list(tmp_path.glob("*.pdf"))
+
+
+def test_gerar_recusa_dados_de_contrato_antigos(servico, tmp_path):
+    servico.verificar(portal_padrao())
+    with pytest.raises(DadosAntigosError, match="importação"):
+        servico.gerar(portal_padrao(), tmp_path, date(2026, 11, 12))  # 8 dias depois
+
+
+def test_gerar_aceita_dados_antigos_com_confirmacao(servico, tmp_path):
+    servico.verificar(portal_padrao())
+    r = servico.gerar(portal_padrao(), tmp_path, date(2026, 11, 12), aceitar_dados_antigos=True)
+    assert r.remessa is not None
+
+
+def test_gerar_com_sete_dias_ainda_vale(servico, tmp_path):
+    servico.verificar(portal_padrao())
+    assert servico.gerar(portal_padrao(), tmp_path, date(2026, 11, 11)).remessa is not None
+
+
+def test_gerar_sem_importacao_e_recusado(tmp_path):
+    b = Base.abrir(tmp_path / "x.db")
+    with pytest.raises(DadosAntigosError, match="Nenhuma importação"):
+        Servico(b, EMPRESA, lambda: AGORA).gerar(portal_padrao(), tmp_path, HOJE)
+    b.fechar()
+
+
+def test_pdf_nao_fica_orfao_se_a_remessa_falha(servico, base, tmp_path, monkeypatch):
+    servico.verificar(portal_padrao())
+
+    def quebra(*a, **k):
+        raise RuntimeError("disco cheio")
+
+    monkeypatch.setattr(base, "criar_remessa_com_requerimentos", quebra)
+    with pytest.raises(RuntimeError):
+        servico.gerar(portal_padrao(), tmp_path, HOJE)
+    assert not list(tmp_path.glob("*.pdf"))
+
+
+def _gerar_remessa(servico, tmp_path):
+    servico.verificar(portal_padrao())
+    return servico.gerar(portal_padrao(), tmp_path, HOJE).remessa
+
+
+def test_enviado_registra_entrega_e_vira_aguardando(servico, base, tmp_path):
+    remessa = _gerar_remessa(servico, tmp_path)
+    r = servico.registrar_envio(remessa, date(2026, 11, 4))
+    assert r.enviados == 2 and r.avisos == []
+    assert servico.classificar_lote(_lote(base, "A01"), HOJE).situacao is Situacao.AGUARDANDO
+
+
+def test_enviado_avisa_quando_a_entrega_e_em_outra_data(servico, tmp_path):
+    remessa = _gerar_remessa(servico, tmp_path)
+    r = servico.registrar_envio(remessa, date(2026, 11, 6))
+    assert len(r.avisos) == 1 and "04/11/2026" in r.avisos[0] and "defasada" in r.avisos[0]
+
+
+def test_enviado_exceto_deixa_o_lote_de_fora(servico, base, tmp_path):
+    remessa = _gerar_remessa(servico, tmp_path)
+    r = servico.registrar_envio(remessa, date(2026, 11, 4), exceto=["a02"])
+    assert r.enviados == 1 and r.exceto == ["A02"]
+    assert base.envio_do_lote(INS["A02"]) is None
+    assert servico.classificar_lote(_lote(base, "A02"), HOJE).situacao is Situacao.APTO
+
+
+def test_enviado_exceto_de_lote_fora_da_remessa_e_erro_e_nao_grava(servico, base, tmp_path):
+    remessa = _gerar_remessa(servico, tmp_path)
+    with pytest.raises(EnvioInvalidoError, match="Z99"):
+        servico.registrar_envio(remessa, date(2026, 11, 4), exceto=["Z99"])
+    assert base.envio_do_lote(INS["A01"]) is None
+
+
+def test_enviado_remessa_inexistente(servico):
+    with pytest.raises(EnvioInvalidoError, match="não existe"):
+        servico.registrar_envio(42, date(2026, 11, 4))
+
+
+def test_enviado_duas_vezes_e_recusado(servico, tmp_path):
+    remessa = _gerar_remessa(servico, tmp_path)
+    servico.registrar_envio(remessa, date(2026, 11, 4))
+    with pytest.raises(EnvioInvalidoError, match="já"):
+        servico.registrar_envio(remessa, date(2026, 11, 5))
