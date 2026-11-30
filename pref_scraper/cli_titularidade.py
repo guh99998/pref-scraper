@@ -33,7 +33,7 @@ def base_padrao() -> Path:
 
 
 OPCAO_BASE = typer.Option(
-    None, "--base", help="Caminho do banco SQLite (padrão: Documentos\\pref-scraper\\titularidade.db)"
+    None, "--base", help="Caminho do banco SQLite (padrão: Documentos/pref-scraper/titularidade.db)"
 )
 
 
@@ -209,7 +209,9 @@ def pasta_remessas_padrao() -> Path:
 
 @app.command("gerar")
 def gerar(
-    pasta: Path | None = typer.Option(None, "--pasta", "-p", help="Pasta do PDF (padrão: Documentos\\pref-scraper\\remessas)"),
+    pasta: Path | None = typer.Option(
+        None, "--pasta", "-p", help="Pasta do PDF (padrão: Documentos/pref-scraper/remessas)"
+    ),
     aceitar_dados_antigos: bool = typer.Option(
         False, "--aceitar-dados-antigos", help="Gera mesmo com a importação de contratos com mais de 7 dias"
     ),
