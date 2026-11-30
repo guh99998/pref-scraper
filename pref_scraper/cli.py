@@ -9,6 +9,7 @@ from pref_scraper.cli_comum import Contagem, estado
 from pref_scraper.cli_comum import descrever as _descrever
 from pref_scraper.cli_comum import iniciar as _iniciar
 from pref_scraper.cli_comum import uso_incorreto as _uso_incorreto
+from pref_scraper.cli_titularidade import app as titularidade_app
 from pref_scraper.documentos import Documento, selecionar
 from pref_scraper.planilha import PlanilhaError, ler_inscricoes
 from pref_scraper.relatorio import gravar_resultados_csv
@@ -38,6 +39,8 @@ def _versao(mostrar: bool):
     if mostrar:
         typer.echo(f"pref-scraper {ui.versao()}")
         raise typer.Exit()
+
+app.add_typer(titularidade_app, name="titularidade")
 
 
 @app.callback()

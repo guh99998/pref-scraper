@@ -1,0 +1,150 @@
+import openpyxl
+import pytest
+from typer.testing import CliRunner
+
+from pref_scraper import cli
+from pref_scraper.titularidade.base import Base
+
+runner = CliRunner()
+EMP = "Loteamento Teste"
+
+
+def xlsx_contratos(caminho, contratos=None):
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Sheet1"
+    ws.append(
+        ["Nº contrato", "Situação", "Parceiro/Resp. finan.", "Nome empreendimento", "Unidades do Contrato"]
+    )
+    for linha in contratos or [["10", "Confirmado", "1", EMP, "QUADRA A LOTE 01"]]:
+        ws.append(linha)
+    wp = wb.create_sheet("Parceiros")
+    wp.append(
+        ["Código", "Nome/Razão social do parceiro", "CPF/CNPJ", "RG", "Cidade", "UF", "Telefone 1", "CEP"]
+        + ["Logradouro", "Número", "Bairro", "Complemento"]
+    )
+    wp.append(["1", "Ana Souza", "111.444.777-35", "", "Monte Sião", "MG", "(35)99999-0000", "37580-000",
+               "Rua Um", "10", "Centro", ""])
+    wb.save(caminho)
+
+
+def xlsx_cadastro(caminho):
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Dados"
+    ws.append(["Q", "L", "Lote", "Inscrição", "Matricula"])
+    ws.append(["A", "01", "A01", "0001000000000011", "m1"])
+    ws.append(["A", "02", "A02", "0001000000000022", "m2"])
+    wb.save(caminho)
+
+
+def xlsx_controle(caminho):
+    wb = openpyxl.Workbook()
+    wp = wb.active
+    wp.title = "Pendentes"
+    wp.append(["Lote", "Numero", "Portucale", "Cliente", "Aberto Dívida", "Enviado Prefeitura", "Obs:"])
+    wp.append(["A01", "1000000000011", "x", None, None, "2026-09-17", None])
+    wc = wb.create_sheet("Concluidos")
+    wc.append(["Lote", "Numero", "Cliente", "Enviado Prefeitura"])
+    wc.append(["A02", "1000000000022", "x", None])
+    wb.save(caminho)
+
+
+@pytest.fixture
+def base_arg(tmp_path):
+    return ["--base", str(tmp_path / "pasta" / "t.db")]
+
+
+def rodar(*args):
+    return runner.invoke(cli.app, ["--sem-banner", "titularidade", *args])
+
+
+def migrar_antes(tmp_path, base_arg):
+    cad, ctl = tmp_path / "cad.xlsx", tmp_path / "ctl.xlsx"
+    xlsx_cadastro(cad)
+    xlsx_controle(ctl)
+    return rodar("migrar", "--cadastro", str(cad), "--controle", str(ctl), "--empreendimento", EMP, *base_arg)
+
+
+def test_migrar_mostra_totais_e_grava(tmp_path, base_arg):
+    r = migrar_antes(tmp_path, base_arg)
+    assert r.exit_code == 0, r.output
+    assert "2 lotes" in r.output and "1 concluído" in r.output and "1 envio" in r.output
+    base = Base.abrir(tmp_path / "pasta" / "t.db")
+    assert len(base.lotes()) == 2
+    base.fechar()
+
+
+def test_migrar_duas_vezes_e_uso_incorreto(tmp_path, base_arg):
+    migrar_antes(tmp_path, base_arg)
+    r = migrar_antes(tmp_path, base_arg)
+    assert r.exit_code == 2 and "já foi feita" in r.output
+
+
+def test_importar_grava_contratos_e_lista_divergencias(tmp_path, base_arg):
+    migrar_antes(tmp_path, base_arg)
+    arq = tmp_path / "dados.xlsx"
+    xlsx_contratos(arq)
+    r = rodar("importar", "--arquivo", str(arq), *base_arg)
+    assert r.exit_code == 0, r.output
+    assert "1 contrato" in r.output
+    assert "sem cliente" in r.output and "A02" in r.output  # A02 não tem contrato
+    base = Base.abrir(tmp_path / "pasta" / "t.db")
+    assert base.ultima_importacao().total_contratos == 1
+    assert list((tmp_path / "pasta").glob("*.bak"))  # backup antes de importar
+    base.fechar()
+
+
+def test_importar_preserva_envios(tmp_path, base_arg):
+    migrar_antes(tmp_path, base_arg)
+    arq = tmp_path / "dados.xlsx"
+    xlsx_contratos(arq)
+    rodar("importar", "--arquivo", str(arq), *base_arg)
+    rodar("importar", "--arquivo", str(arq), *base_arg)
+    base = Base.abrir(tmp_path / "pasta" / "t.db")
+    assert base.envio_do_lote("0001000000000011") is not None
+    base.fechar()
+
+
+def test_importar_arquivo_inexistente_e_uso_incorreto(tmp_path, base_arg):
+    r = rodar("importar", "--arquivo", str(tmp_path / "nao.xlsx"), *base_arg)
+    assert r.exit_code == 2 and "não encontrado" in r.output
+
+
+def test_importar_sem_migrar_avisa_que_nao_ha_cadastro(tmp_path, base_arg):
+    arq = tmp_path / "dados.xlsx"
+    xlsx_contratos(arq)
+    r = rodar("importar", "--arquivo", str(arq), *base_arg)
+    assert r.exit_code == 2 and "migrar" in r.output
+
+
+def test_importar_nao_cria_backup_quando_a_base_e_nova(tmp_path, base_arg):
+    arq = tmp_path / "dados.xlsx"
+    xlsx_contratos(arq)
+    rodar("importar", "--arquivo", str(arq), *base_arg)
+    assert not list((tmp_path / "pasta").glob("*.bak"))
+
+
+def test_comando_aparece_na_ajuda_principal():
+    r = runner.invoke(cli.app, ["--help"])
+    assert "titularidade" in r.output
+
+
+def test_importar_com_arquivo_de_parceiros_separado(tmp_path, base_arg):
+    migrar_antes(tmp_path, base_arg)
+    principal = tmp_path / "dados.xlsx"
+    xlsx_contratos(principal, [["10", "Confirmado", "7", EMP, "QUADRA A LOTE 01"]])  # parceiro 7 só no novo
+    novo = tmp_path / "parceiros.xlsx"
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(["Código", "Nome/Razão social do parceiro", "CPF/CNPJ", "RG/IE", "Cidade", "UF", "Telefone 1",
+               "CEP", "Logradouro", "Número", "Bairro", "Complemento"])
+    ws.append(["7", "Caio Dias", "529.982.247-25", "", "Monte Sião", "MG", "(35)98888-0000", "37580-000",
+               "Rua Dois", "5", "Centro", ""])
+    wb.save(novo)
+    r = rodar("importar", "--arquivo", str(principal), "--parceiros", str(novo), *base_arg)
+    assert r.exit_code == 0, r.output
+    assert "parceiro ausente" not in r.output
+    base = Base.abrir(tmp_path / "pasta" / "t.db")
+    assert base.contratos_do_lote(EMP, "A01")[0].cliente.nome == "Caio Dias"
+    base.fechar()

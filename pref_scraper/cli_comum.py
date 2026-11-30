@@ -15,6 +15,10 @@ def iniciar(comando: str, itens: list[tuple[str, str]]):
     ui.cabecalho([("Comando", comando), *itens])
 
 
+def plural(n: int, singular: str, plural_: str) -> str:
+    return f"{n} {singular if n == 1 else plural_}"
+
+
 def descrever(e: Exception) -> str:
     # Selenium traz "Message: ..." seguido de "Stacktrace: ..." e, às vezes, a mensagem vem vazia
     msg = getattr(e, "msg", None)
