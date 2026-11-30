@@ -35,3 +35,11 @@ def test_caminho_livre_nunca_sobrescreve(tmp_path):
     assert caminho_livre(tmp_path, "a.pdf") == tmp_path / "a (2).pdf"
     (tmp_path / "a (2).pdf").write_text("2")
     assert caminho_livre(tmp_path, "a.pdf") == tmp_path / "a (3).pdf"
+
+
+def test_barra_invertida_no_nome_nao_vira_subpasta():
+    from pref_scraper.arquivos import nome_documento
+    from pref_scraper.models import DadosImovel
+
+    d = DadosImovel("Centro\\Sul", "1", "2", "", "", "", "", "")
+    assert "\\" not in nome_documento(d, "extrato")

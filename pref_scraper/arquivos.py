@@ -3,7 +3,7 @@ from pathlib import Path
 
 from pref_scraper.models import DadosImovel
 
-_INVALIDOS = re.compile(r'[<>:"/\|?*\x00-\x1f]')
+_INVALIDOS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
 
 def _limpar(texto: str) -> str:
