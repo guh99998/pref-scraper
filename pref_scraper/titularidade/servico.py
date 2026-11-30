@@ -6,6 +6,7 @@ from datetime import date, datetime
 
 from pref_scraper.cli_comum import descrever
 from pref_scraper.titularidade.base import Base, LoteCadastro
+from pref_scraper.titularidade.configuracao import Empresa
 from pref_scraper.titularidade.regras import Classificacao, Titular, classificar
 
 
@@ -18,7 +19,7 @@ class ResumoVerificacao:
 
 
 class Servico:
-    def __init__(self, base: Base, empresa: Titular, agora: Callable[[], datetime] = datetime.now):
+    def __init__(self, base: Base, empresa: Empresa, agora: Callable[[], datetime] = datetime.now):
         self.base = base
         self.empresa = empresa
         self._agora = agora
@@ -70,7 +71,7 @@ class Servico:
             contratos=self.base.contratos_do_lote(lote.empreendimento, lote.lote),
             envio=self.base.envio_do_lote(lote.inscricao),
             unidade_legivel=self.base.unidade_legivel(lote.empreendimento, lote.lote),
-            empresa=self.empresa,
+            empresa=self.empresa.titular,
             hoje=hoje,
         )
 

@@ -4,11 +4,14 @@ import pytest
 
 from pref_scraper.models import InformacoesImovel
 from pref_scraper.titularidade.base import Base, ContratoLinha, LoteCadastro, ParceiroLinha
+from pref_scraper.titularidade.configuracao import Empresa
 from pref_scraper.titularidade.regras import Situacao, Titular
 from pref_scraper.titularidade.servico import Servico
 
 EMP = "Loteamento Teste"
-EMPRESA = Titular("Empresa Exemplo Ltda", "11.222.333/0001-81")
+EMPRESA = Empresa(
+    "Empresa Exemplo Ltda", "Exemplo", "11.222.333/0001-81", "Rua Exemplo, 100", "Monte Sião", "Maria Exemplo"
+)
 HOJE = date(2026, 11, 4)
 AGORA = datetime(2026, 11, 4, 10, 0)
 INS = {"A01": "0001000000000011", "A02": "0001000000000022", "A03": "0001000000000033"}
@@ -87,7 +90,7 @@ def test_erro_mantem_ultimo_resultado_valido(servico, base):
 
 
 def test_retoma_sem_repetir_lotes_ja_consultados_no_dia(servico, base):
-    base.registrar_consulta(INS["A01"], AGORA, EMPRESA, False)
+    base.registrar_consulta(INS["A01"], AGORA, EMPRESA.titular, False)
     portal = portal_padrao()
     r = servico.verificar(portal)
     assert INS["A01"] not in portal.consultadas and r.ja_feitos == 1 and r.ok == 2

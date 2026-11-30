@@ -4,12 +4,14 @@ import openpyxl
 import pytest
 
 from pref_scraper.titularidade.base import Base, ContratoLinha, LoteCadastro, ParceiroLinha
-from pref_scraper.titularidade.regras import Titular
+from pref_scraper.titularidade.configuracao import Empresa
 from pref_scraper.titularidade.relatorio import gravar_relatorio, montar_linhas
 from pref_scraper.titularidade.servico import Servico
 
 EMP = "Loteamento Teste"
-EMPRESA = Titular("Empresa Exemplo Ltda", "11.222.333/0001-81")
+EMPRESA = Empresa(
+    "Empresa Exemplo Ltda", "Exemplo", "11.222.333/0001-81", "Rua Exemplo, 100", "Monte Sião", "Maria Exemplo"
+)
 HOJE = date(2026, 11, 4)
 AGORA = datetime(2026, 11, 4, 10, 0)
 INS = {c: f"000100000000{n:04d}" for n, c in enumerate(["A01", "A02", "A03", "A04", "A05"], 1)}
@@ -31,7 +33,7 @@ def servico(tmp_path):
         "a.xlsx",
         AGORA,
     )
-    emp = EMPRESA
+    emp = EMPRESA.titular
     # A01 apto; A02 aguardando (enviado há 10 dias); A03 revisão (telefone vazio);
     # A04 sem cliente; A05 não verificado
     for c in ("A01", "A02", "A03", "A04"):

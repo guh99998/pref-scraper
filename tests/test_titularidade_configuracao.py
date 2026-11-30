@@ -18,7 +18,8 @@ def test_carrega_dados_da_empresa(tmp_path):
     f.write_text(TOML, encoding="utf-8")
     e = carregar(f)
     assert e.razao_social == "Empresa Exemplo Ltda" and e.cnpj == "11.222.333/0001-81"
-    assert e.nome_curto == "Exemplo" and e.representante == "Maria Exemplo" and e.titular.nome == "Empresa Exemplo Ltda"
+    assert e.nome_curto == "Exemplo" and e.representante == "Maria Exemplo"
+    assert e.titular.nome == "Empresa Exemplo Ltda"
 
 
 def test_arquivo_ausente_explica_como_criar(tmp_path):

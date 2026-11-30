@@ -40,5 +40,7 @@ select = ["E", "F", "I", "B", "UP"]
 
 [tool.ruff.lint.per-file-ignores]
 "pref_scraper/cli.py" = ["B008"]  # typer.Option em defaults é o padrão do Typer
-"pref_scraper/cli_titularidade.py" = ["B008"]  # typer.Option em defaults é o padrão do Typer
+"pref_scraper/cli_titularidade.py" = ["B008"]
+"pref_scraper/titularidade/requerimento_pdf.py" = ["E501"]  # texto do modelo do requerimento
+"tests/test_titularidade_requerimento_pdf.py" = ["E501"]  # trechos literais do documento  # typer.Option em defaults é o padrão do Typer
 "pref_scraper/config/selectors.py" = ["E501"]  # XPaths longos

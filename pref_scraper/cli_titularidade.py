@@ -136,7 +136,7 @@ def verificar(
     try:
         if not banco.lotes():
             uso_incorreto("A base está vazia. Rode 'titularidade migrar' antes de verificar.")
-        servico = Servico(banco, empresa.titular)
+        servico = Servico(banco, empresa)
         contagem = Contagem()
 
         def mostrar(lote, ok, detalhe):
@@ -184,7 +184,7 @@ def relatorio(
         if not banco.lotes():
             uso_incorreto("A base está vazia. Rode 'titularidade migrar' antes de gerar o relatório.")
         hoje = datetime.now().date()
-        servico = Servico(banco, empresa.titular)
+        servico = Servico(banco, empresa)
         linhas = montar_linhas(servico, hoje)
         try:
             gravar_relatorio(linhas, saida, hoje)
