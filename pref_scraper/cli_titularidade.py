@@ -2,7 +2,7 @@
 
 import collections
 import tempfile
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 import typer
@@ -16,7 +16,12 @@ from pref_scraper.titularidade.configuracao import ConfiguracaoError, carregar
 from pref_scraper.titularidade.importacao import comparar, ler_planilha
 from pref_scraper.titularidade.migracao import migrar as migrar_planilhas
 from pref_scraper.titularidade.relatorio import gravar_relatorio, montar_linhas
-from pref_scraper.titularidade.servico import Servico
+from pref_scraper.titularidade.servico import (
+    DadosAntigosError,
+    EnvioInvalidoError,
+    Servico,
+    registrar_envio,
+)
 
 app = typer.Typer(help="Troca de titularidade do IPTU dos lotes vendidos.", no_args_is_help=True)
 
@@ -196,3 +201,90 @@ def relatorio(
     ui.aviso("+", f"{plural(len(linhas), 'lote', 'lotes')} em {saida}")
     if dias:
         ui.aviso("*", f"Contratos importados há {plural(dias, 'dia', 'dias')}")
+
+
+def pasta_remessas_padrao() -> Path:
+    return Path.home() / "Documents" / "pref-scraper" / "remessas"
+
+
+@app.command("gerar")
+def gerar(
+    pasta: Path | None = typer.Option(None, "--pasta", "-p", help="Pasta do PDF (padrão: Documentos\\pref-scraper\\remessas)"),
+    aceitar_dados_antigos: bool = typer.Option(
+        False, "--aceitar-dados-antigos", help="Gera mesmo com a importação de contratos com mais de 7 dias"
+    ),
+    visivel: bool = OPCAO_VISIVEL,
+    base: Path | None = OPCAO_BASE,
+    config: Path | None = OPCAO_CONFIG,
+):
+    """Reconsulta os aptos no portal e cria a remessa com o PDF (uma página por lote)."""
+    iniciar("titularidade gerar", [("Pasta", str(pasta or pasta_remessas_padrao()))])
+    try:
+        empresa = carregar(config or config_padrao())
+    except ConfiguracaoError as e:
+        uso_incorreto(str(e))
+
+    banco = _abrir(base)
+    try:
+        if not banco.lotes():
+            uso_incorreto("A base está vazia. Rode 'titularidade migrar' antes de gerar.")
+        servico = Servico(banco, empresa)
+        hoje = datetime.now().date()
+
+        def mostrar(lote, ok, detalhe):
+            if not ok:
+                ui.resultado("!", lote.inscricao, lote.lote, detalhe)
+
+        try:
+            with criar_portal(visivel) as portal:
+                destino = pasta or pasta_remessas_padrao()
+                r = servico.gerar(portal, destino, hoje, aceitar_dados_antigos, mostrar)
+        except DadosAntigosError as e:
+            uso_incorreto(str(e))
+    finally:
+        banco.fechar()
+
+    for lote in r.incluidos:
+        ui.resultado("+", lote.inscricao, lote.lote, "no PDF")
+    for lote, c in r.excluidos:
+        ui.resultado("-", lote.inscricao, lote.lote, f"{c.situacao.value} na reconsulta; fora do PDF")
+    if r.remessa is None:
+        ui.aviso("*", "Nenhum lote apto: nada foi gerado.")
+    else:
+        ui.aviso("*", f"Remessa {r.remessa} com {plural(len(r.incluidos), 'lote', 'lotes')}: {r.pdf}")
+        ui.aviso("*", f"Ao entregar, rode: titularidade enviado --remessa {r.remessa} --data dd/mm/aaaa")
+    contagem = Contagem()
+    contagem.ok, contagem.falhas, contagem.ignoradas = len(r.incluidos), len(r.erros), len(r.excluidos)
+    contagem.finalizar()
+
+
+def _data(texto: str) -> date:
+    try:
+        return datetime.strptime(texto.strip(), "%d/%m/%Y").date()
+    except ValueError:
+        uso_incorreto(f"Data inválida: {texto!r} (esperado dd/mm/aaaa)")
+
+
+@app.command("enviado")
+def enviado(
+    remessa: int = typer.Option(..., "--remessa", "-r", help="Número da remessa"),
+    data: str = typer.Option(..., "--data", "-d", help="Data da entrega na prefeitura (dd/mm/aaaa)"),
+    exceto: str = typer.Option("", "--exceto", help="Lotes da remessa que não foram entregues (A01,B12)"),
+    base: Path | None = OPCAO_BASE,
+):
+    """Registra a data de entrega de uma remessa impressa."""
+    entrega = _data(data)
+    iniciar("titularidade enviado", [("Remessa", str(remessa)), ("Data", entrega.strftime("%d/%m/%Y"))])
+    banco = _abrir(base)
+    try:
+        r = registrar_envio(banco, remessa, entrega, exceto.split(","))
+    except EnvioInvalidoError as e:
+        uso_incorreto(str(e))
+    finally:
+        banco.fechar()
+    for aviso in r.avisos:
+        ui.aviso("!", aviso)
+    if r.exceto:
+        ui.aviso("*", f"Fora da entrega: {', '.join(r.exceto)}")
+    registrados = plural(r.enviados, "lote registrado", "lotes registrados")
+    ui.aviso("+", f"{registrados} como enviados na remessa {remessa}")

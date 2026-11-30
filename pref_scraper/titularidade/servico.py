@@ -177,27 +177,32 @@ class Servico:
         return resultado
 
     def registrar_envio(self, remessa: int, data: date, exceto: list[str] = ()) -> ResultadoEnvio:
-        registro = self.base.remessa(remessa)
-        if registro is None:
-            raise EnvioInvalidoError(f"Remessa {remessa} não existe")
-        if registro.entregue_em:
-            raise EnvioInvalidoError(f"Remessa {remessa} já foi entregue em {registro.entregue_em:%d/%m/%Y}")
+        return registrar_envio(self.base, remessa, data, exceto)
 
-        por_inscricao = {lote.inscricao: lote.lote for lote in self.base.lotes()}
-        da_remessa = {
-            por_inscricao.get(inscricao, inscricao): inscricao
-            for inscricao, _ in self.base.requerimentos_da_remessa(remessa)
-        }
-        codigos = [c.strip().upper() for c in exceto if c.strip()]
-        fora = [c for c in codigos if c not in da_remessa]
-        if fora:
-            raise EnvioInvalidoError(f"Lote(s) fora da remessa {remessa}: {', '.join(fora)}")
 
-        self.base.registrar_entrega(remessa, data, [da_remessa[c] for c in codigos])
-        avisos = []
-        if data != registro.criada_em.date():
-            avisos.append(
-                f"A remessa foi gerada em {registro.criada_em:%d/%m/%Y} e entregue em {data:%d/%m/%Y}: "
-                "a declaração de 'sem dívidas até a presente data' ficou defasada."
-            )
-        return ResultadoEnvio(len(da_remessa) - len(set(codigos)), sorted(set(codigos)), avisos)
+def registrar_envio(base: Base, remessa: int, data: date, exceto: list[str] = ()) -> ResultadoEnvio:
+    """Registra a entrega de uma remessa. Só precisa da base (nem portal, nem configuração da empresa)."""
+    registro = base.remessa(remessa)
+    if registro is None:
+        raise EnvioInvalidoError(f"Remessa {remessa} não existe")
+    if registro.entregue_em:
+        raise EnvioInvalidoError(f"Remessa {remessa} já foi entregue em {registro.entregue_em:%d/%m/%Y}")
+
+    por_inscricao = {lote.inscricao: lote.lote for lote in base.lotes()}
+    da_remessa = {
+        por_inscricao.get(inscricao, inscricao): inscricao
+        for inscricao, _ in base.requerimentos_da_remessa(remessa)
+    }
+    codigos = [c.strip().upper() for c in exceto if c.strip()]
+    fora = [c for c in codigos if c not in da_remessa]
+    if fora:
+        raise EnvioInvalidoError(f"Lote(s) fora da remessa {remessa}: {', '.join(fora)}")
+
+    base.registrar_entrega(remessa, data, [da_remessa[c] for c in codigos])
+    avisos = []
+    if data != registro.criada_em.date():
+        avisos.append(
+            f"A remessa foi gerada em {registro.criada_em:%d/%m/%Y} e entregue em {data:%d/%m/%Y}: "
+            "a declaração de 'sem dívidas até a presente data' ficou defasada."
+        )
+    return ResultadoEnvio(len(da_remessa) - len(set(codigos)), sorted(set(codigos)), avisos)

@@ -1,3 +1,5 @@
+from datetime import datetime
+
 import openpyxl
 import pytest
 from typer.testing import CliRunner
@@ -275,3 +277,101 @@ def test_relatorio_com_arquivo_aberto_no_excel_e_uso_incorreto(tmp_path, base_ar
 def test_relatorio_sem_base_migrada(tmp_path, base_arg, config_arg):
     r = rodar("relatorio", "--saida", str(tmp_path / "c.xlsx"), *base_arg, *config_arg)
     assert r.exit_code == 2 and "migrar" in r.output
+
+
+# --- gerar e enviado ---------------------------------------------------------------------------------
+
+
+def preparar_apto(tmp_path, base_arg, config_arg):
+    """Base migrada (A01 sem envio, A02 sem contrato), contratos importados hoje e portal já verificado."""
+    wb = openpyxl.Workbook()
+    wp = wb.active
+    wp.title = "Pendentes"
+    wp.append(["Lote", "Numero", "Portucale", "Cliente", "Aberto Dívida", "Enviado Prefeitura", "Obs:"])
+    wp.append(["A01", "1000000000011", "x", None, None, None, None])
+    wc = wb.create_sheet("Concluidos")
+    wc.append(["Lote", "Numero", "Cliente", "Enviado Prefeitura"])
+    ctl = tmp_path / "ctl.xlsx"
+    wb.save(ctl)
+    cad = tmp_path / "cad.xlsx"
+    xlsx_cadastro(cad)
+    rodar("migrar", "--cadastro", str(cad), "--controle", str(ctl), "--empreendimento", EMP, *base_arg)
+    arq = tmp_path / "dados.xlsx"
+    xlsx_contratos(arq)
+    rodar("importar", "--arquivo", str(arq), *base_arg)
+    rodar("verificar", *base_arg, *config_arg)
+
+
+def test_gerar_cria_remessa_e_pdf_e_reconsulta(tmp_path, base_arg, config_arg, portal):
+    preparar_apto(tmp_path, base_arg, config_arg)
+    pasta = tmp_path / "remessas"
+    r = rodar("gerar", "--pasta", str(pasta), *base_arg, *config_arg)
+    assert r.exit_code == 0, r.output
+    assert (pasta / "remessa-1.pdf").exists() and "remessa 1" in r.output
+    assert portal["portal"].consultadas == ["0001000000000011"]  # só o apto foi reconsultado
+    assert portal["portal"].fechado
+
+
+def test_gerar_sem_aptos_nao_cria_pdf_e_sai_com_0(tmp_path, base_arg, config_arg, portal):
+    migrar_antes(tmp_path, base_arg)  # sem importar contratos: ninguém é apto... e sem importação
+    arq = tmp_path / "dados.xlsx"
+    xlsx_contratos(arq)
+    rodar("importar", "--arquivo", str(arq), *base_arg)  # A01 já enviado (aguardando) e A02 sem cliente
+    pasta = tmp_path / "remessas"
+    r = rodar("gerar", "--pasta", str(pasta), *base_arg, *config_arg)
+    assert r.exit_code == 0 and "nenhum lote apto" in r.output.lower()
+    assert not pasta.exists() or not list(pasta.glob("*.pdf"))
+
+
+def test_gerar_com_erro_na_reconsulta_sai_com_1(tmp_path, base_arg, config_arg, portal):
+    preparar_apto(tmp_path, base_arg, config_arg)
+    portal["falhas"] = {"0001000000000011"}
+    r = rodar("gerar", "--pasta", str(tmp_path / "r"), *base_arg, *config_arg)
+    assert r.exit_code == 1 and "portal fora do ar" in r.output
+
+
+def test_gerar_sem_importacao_e_uso_incorreto(tmp_path, base_arg, config_arg, portal):
+    migrar_antes(tmp_path, base_arg)
+    r = rodar("gerar", "--pasta", str(tmp_path / "r"), *base_arg, *config_arg)
+    assert r.exit_code == 2 and "importar" in r.output
+
+
+def test_enviado_registra_entrega(tmp_path, base_arg, config_arg, portal):
+    preparar_apto(tmp_path, base_arg, config_arg)
+    rodar("gerar", "--pasta", str(tmp_path / "r"), *base_arg, *config_arg)
+    hoje = datetime.now().strftime("%d/%m/%Y")
+    r = rodar("enviado", "--remessa", "1", "--data", hoje, *base_arg)
+    assert r.exit_code == 0, r.output
+    assert "1 lote" in r.output
+    base = Base.abrir(tmp_path / "pasta" / "t.db")
+    assert base.envio_do_lote("0001000000000011") is not None
+    base.fechar()
+
+
+def test_enviado_em_outra_data_avisa(tmp_path, base_arg, config_arg, portal):
+    preparar_apto(tmp_path, base_arg, config_arg)
+    rodar("gerar", "--pasta", str(tmp_path / "r"), *base_arg, *config_arg)
+    r = rodar("enviado", "--remessa", "1", "--data", "01/01/2030", *base_arg)
+    assert r.exit_code == 0 and "defasada" in r.output
+
+
+def test_enviado_data_invalida_e_uso_incorreto(tmp_path, base_arg):
+    r = rodar("enviado", "--remessa", "1", "--data", "ontem", *base_arg)
+    assert r.exit_code == 2 and "dd/mm/aaaa" in r.output
+
+
+def test_enviado_remessa_inexistente_e_uso_incorreto(tmp_path, base_arg):
+    migrar_antes(tmp_path, base_arg)
+    r = rodar("enviado", "--remessa", "9", "--data", "01/01/2030", *base_arg)
+    assert r.exit_code == 2 and "não existe" in r.output
+
+
+def test_enviado_exceto(tmp_path, base_arg, config_arg, portal):
+    preparar_apto(tmp_path, base_arg, config_arg)
+    rodar("gerar", "--pasta", str(tmp_path / "r"), *base_arg, *config_arg)
+    hoje = datetime.now().strftime("%d/%m/%Y")
+    r = rodar("enviado", "--remessa", "1", "--data", hoje, "--exceto", "A01", *base_arg)
+    assert r.exit_code == 0 and "A01" in r.output
+    base = Base.abrir(tmp_path / "pasta" / "t.db")
+    assert base.envio_do_lote("0001000000000011") is None
+    base.fechar()
