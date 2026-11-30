@@ -1,5 +1,6 @@
 """Carga inicial: cadastro (lote, inscrição, matrícula) e planilha de controle (envios, observações)."""
 
+import re
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
@@ -56,6 +57,20 @@ def _data(valor) -> date | None:
         raise PlanilhaError(f"Data de envio inválida: {valor!r}") from e
 
 
+_COMBINADO = re.compile(r"^([A-Z])(\d+)-(\d+)$")
+
+
+def _expandir(codigo: str) -> list[str]:
+    """'I25-26' -> ['I25', 'I26']. Código simples devolve []."""
+    m = _COMBINADO.match(codigo)
+    if not m:
+        return []
+    quadra, ini, fim = m.group(1), int(m.group(2)), int(m.group(3))
+    if fim < ini:
+        return []
+    return [f"{quadra}{n:02d}" for n in range(ini, fim + 1)]
+
+
 def migrar(
     base: Base, arquivo_cadastro, arquivo_controle, empreendimento: str, agora: datetime
 ) -> ResultadoMigracao:
@@ -81,9 +96,19 @@ def migrar(
             codigo = _texto(r["Lote"])
             if not codigo:
                 continue
-            inscricao_controle = completar_inscricao(_texto(r["Numero"]))
             obs = _texto(r["Obs:"]) if "Obs:" in df.columns else ""
-            if codigo not in lotes:
+            data = _data(r["Enviado Prefeitura"])
+            combinado = _expandir(codigo)
+            codigos = combinado or [codigo]
+            inscricao_controle = completar_inscricao(_texto(r["Numero"]))
+
+            if combinado:
+                faltam = [c for c in codigos if c not in lotes]
+                tipo = "lote combinado sem cadastro" if faltam else "lote combinado"
+                detalhe = "na planilha de controle os lotes vêm juntos: " + ", ".join(codigos)
+                resultado.divergencias.append(Divergencia(tipo, codigo, detalhe))
+                codigos = [c for c in codigos if c in lotes]
+            elif codigo not in lotes:
                 lotes[codigo] = LoteCadastro(inscricao_controle, empreendimento, codigo)
                 resultado.divergencias.append(
                     Divergencia("lote fora do cadastro", codigo, "só existe na planilha de controle")
@@ -91,15 +116,15 @@ def migrar(
             elif lotes[codigo].inscricao != inscricao_controle:
                 detalhe = "cadastro e planilha de controle diferem; vale o cadastro"
                 resultado.divergencias.append(Divergencia("inscrição divergente", codigo, detalhe))
-            if obs:
-                lotes[codigo] = LoteCadastro(
-                    lotes[codigo].inscricao, empreendimento, codigo, lotes[codigo].matricula, obs
-                )
+
+            for c in codigos:
+                if obs:
+                    lotes[c] = LoteCadastro(lotes[c].inscricao, empreendimento, c, lotes[c].matricula, obs)
+                if data:
+                    envios.setdefault(data, []).append(lotes[c].inscricao)
             if concluido:
                 resultado.concluidos += 1
-            data = _data(r["Enviado Prefeitura"])
-            if data:
-                envios.setdefault(data, []).append(lotes[codigo].inscricao)
+            if data:  # uma linha da planilha conta como um envio, como no total de origem
                 if concluido:
                     resultado.envios_concluidos += 1
                 else:

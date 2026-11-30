@@ -139,3 +139,23 @@ def test_data_de_envio_invalida_e_erro_claro(tmp_path, base):
     with pytest.raises(PlanilhaError, match="ontem"):
         migrar(base, cad, ctl, EMP, AGORA)
     assert base.lotes() == []  # nada gravado quando falha
+
+
+def test_lote_combinado_do_controle_vira_os_lotes_do_cadastro(tmp_path, base):
+    pend = [["A01-02", NUM["A01"], "x", None, "x", datetime(2026, 9, 17), "junto"]]
+    cad, ctl = preparar(tmp_path, pend, [], lotes_cadastro=("A01", "A02", "A03"))
+    r = migrar(base, cad, ctl, EMP, AGORA)
+    assert {item.lote for item in base.lotes()} == {"A01", "A02", "A03"}  # nenhum lote "A01-02"
+    assert base.envio_do_lote(INS["A01"]).data == date(2026, 9, 17)
+    assert base.envio_do_lote(INS["A02"]).data == date(2026, 9, 17)
+    assert {item.lote: item.observacao for item in base.lotes()}["A02"] == "junto"
+    assert r.envios_pendentes == 1  # uma linha da planilha = um envio, como no total de origem
+    assert ("lote combinado", "A01-02") in {(d.tipo, d.lote) for d in r.divergencias}
+
+
+def test_lote_combinado_sem_cadastro_nao_inventa_inscricao(tmp_path, base):
+    pend = [["A01-02", NUM["A01"], "x", None, "x", None, None]]
+    cad, ctl = preparar(tmp_path, pend, [], lotes_cadastro=("A03",))
+    r = migrar(base, cad, ctl, EMP, AGORA)
+    assert {item.lote for item in base.lotes()} == {"A03"}
+    assert "lote combinado sem cadastro" in {d.tipo for d in r.divergencias}
