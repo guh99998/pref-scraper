@@ -1,11 +1,14 @@
 import tempfile
-import time
 from pathlib import Path
 
 import typer
 from rich.text import Text
 
 from pref_scraper import ui
+from pref_scraper.cli_comum import Contagem, estado
+from pref_scraper.cli_comum import descrever as _descrever
+from pref_scraper.cli_comum import iniciar as _iniciar
+from pref_scraper.cli_comum import uso_incorreto as _uso_incorreto
 from pref_scraper.documentos import Documento, selecionar
 from pref_scraper.planilha import PlanilhaError, ler_inscricoes
 from pref_scraper.relatorio import gravar_resultados_csv
@@ -17,8 +20,6 @@ app = typer.Typer(
     no_args_is_help=True,
     add_completion=False,
 )
-
-estado = {"banner": True}
 
 OPCAO_INSCRICAO = typer.Option(..., "--inscricao", "-i", help="Número de inscrição municipal")
 OPCAO_VISIVEL = typer.Option(False, "--visivel", help="Abre o Chrome visível e o mantém aberto (debug)")
@@ -47,27 +48,6 @@ def principal(
     estado["banner"] = not sem_banner
 
 
-def _iniciar(comando: str, itens: list[tuple[str, str]]):
-    if estado["banner"]:
-        ui.exibir_banner()
-    ui.cabecalho([("Comando", comando), *itens])
-
-
-def _descrever(e: Exception) -> str:
-    # Selenium traz "Message: ..." seguido de "Stacktrace: ..." e, às vezes, a mensagem vem vazia
-    msg = getattr(e, "msg", None)
-    texto = msg if isinstance(msg, str) else str(e)
-    primeira = (texto.strip().splitlines() or [""])[0].strip().removeprefix("Message:").strip()
-    if primeira == "None":
-        primeira = ""
-    return primeira or f"{type(e).__name__} (o portal não respondeu como esperado)"
-
-
-def _uso_incorreto(mensagem: str):
-    ui.aviso("!", mensagem)
-    raise typer.Exit(2)
-
-
 def _ler_planilha(arquivo: Path, coluna: str) -> list[str]:
     try:
         return ler_inscricoes(arquivo, coluna)
@@ -91,17 +71,6 @@ def _flags(extrato, certidao_negativa, existencia, valor_venal, listagem_iptu, c
         "listagem-iptu": listagem_iptu,
         "carne-iptu": carne_iptu,
     }
-
-
-class Contagem:
-    def __init__(self):
-        self.inicio = time.monotonic()
-        self.ok = self.falhas = self.ignoradas = 0
-
-    def finalizar(self):
-        ui.resumo(time.monotonic() - self.inicio, self.ok, self.falhas, self.ignoradas)
-        if self.falhas:
-            raise typer.Exit(1)
 
 
 def _gerar_documentos(servico, inscricao: str, docs: list[Documento], contagem: Contagem):
