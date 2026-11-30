@@ -56,7 +56,7 @@ class Consulta:
 @dataclass(frozen=True)
 class Envio:
     data: date
-    cliente: Titular  # cliente do contrato na data do envio
+    cliente: Titular | None  # cliente do contrato na data do envio (None: envio legado, desconhecido)
 
 
 @dataclass(frozen=True)
@@ -132,7 +132,7 @@ def classificar(
         return revisao("unidade do contrato ilegível")
     if len(ativos) > 1:
         return revisao(f"{len(ativos)} contratos ativos no lote")
-    if envio and ativos and not mesmo_titular(envio.cliente, ativos[0].cliente.titular):
+    if envio and envio.cliente and ativos and not mesmo_titular(envio.cliente, ativos[0].cliente.titular):
         return revisao(
             f"cliente mudou depois do envio: enviado para '{envio.cliente.nome}', "
             f"contrato atual '{ativos[0].cliente.nome}'"

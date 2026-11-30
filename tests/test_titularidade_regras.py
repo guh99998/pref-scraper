@@ -205,3 +205,8 @@ def test_10_caso_contrario_e_apto():
 
 def test_quitado_sem_envio_e_apto():
     assert cls(contratos=[contrato("Quitado")]).situacao is Situacao.APTO
+
+
+def test_4_envio_legado_sem_cliente_conhecido_nao_aciona_revisao():
+    r = cls(envio=Envio(date(2026, 9, 17), None))
+    assert r.situacao is Situacao.AGUARDANDO
