@@ -1,0 +1,292 @@
+"""Base SQLite do controle de titularidade (esquema versionado e consultas)."""
+
+import json
+import sqlite3
+from dataclasses import dataclass
+from datetime import date, datetime
+from pathlib import Path
+
+from pref_scraper.titularidade.regras import Cliente, Consulta, Contrato, Envio, Titular
+
+VERSAO_ESQUEMA = 1
+
+_ESQUEMA = """
+CREATE TABLE meta (chave TEXT PRIMARY KEY, valor TEXT NOT NULL);
+CREATE TABLE lote (
+    inscricao TEXT PRIMARY KEY, empreendimento TEXT NOT NULL, lote TEXT NOT NULL,
+    matricula TEXT NOT NULL DEFAULT '', observacao TEXT NOT NULL DEFAULT '',
+    UNIQUE (empreendimento, lote)
+);
+CREATE TABLE parceiro (
+    codigo TEXT PRIMARY KEY, nome TEXT NOT NULL, doc TEXT NOT NULL, rg TEXT NOT NULL,
+    endereco TEXT NOT NULL, telefone TEXT NOT NULL
+);
+CREATE TABLE contrato (
+    numero TEXT PRIMARY KEY, situacao TEXT NOT NULL, parceiro TEXT NOT NULL,
+    empreendimento TEXT NOT NULL, unidades TEXT NOT NULL
+);
+CREATE TABLE contrato_lote (
+    numero TEXT NOT NULL, empreendimento TEXT NOT NULL, lote TEXT NOT NULL,
+    PRIMARY KEY (numero, empreendimento, lote)
+);
+CREATE TABLE importacao (
+    id INTEGER PRIMARY KEY, data TEXT NOT NULL, arquivo TEXT NOT NULL,
+    total_contratos INTEGER NOT NULL, total_parceiros INTEGER NOT NULL
+);
+CREATE TABLE consulta_portal (
+    id INTEGER PRIMARY KEY, inscricao TEXT NOT NULL, data TEXT NOT NULL, ok INTEGER NOT NULL,
+    proprietario_nome TEXT, proprietario_doc TEXT, divida_vencida INTEGER, erro TEXT
+);
+CREATE INDEX ix_consulta ON consulta_portal (inscricao, id);
+CREATE TABLE remessa (id INTEGER PRIMARY KEY, criada_em TEXT NOT NULL, entregue_em TEXT);
+CREATE TABLE requerimento (
+    id INTEGER PRIMARY KEY, remessa INTEGER NOT NULL REFERENCES remessa (id),
+    inscricao TEXT NOT NULL, dados TEXT NOT NULL, enviado INTEGER NOT NULL DEFAULT 1
+);
+CREATE INDEX ix_requerimento ON requerimento (inscricao);
+"""
+
+
+@dataclass(frozen=True)
+class LoteCadastro:
+    inscricao: str
+    empreendimento: str
+    lote: str
+    matricula: str = ""
+    observacao: str = ""
+
+
+@dataclass(frozen=True)
+class ParceiroLinha:
+    codigo: str
+    nome: str
+    doc: str
+    rg: str
+    endereco: str
+    telefone: str
+
+
+@dataclass(frozen=True)
+class ContratoLinha:
+    numero: str
+    situacao: str
+    parceiro: str
+    empreendimento: str
+    unidades: str
+    lotes: list[str]
+
+
+@dataclass(frozen=True)
+class ImportacaoRegistro:
+    data: datetime
+    arquivo: str
+    total_contratos: int
+    total_parceiros: int
+
+
+class Base:
+    def __init__(self, caminho: Path, con: sqlite3.Connection):
+        self.caminho = caminho
+        self._con = con
+
+    @classmethod
+    def abrir(cls, caminho) -> "Base":
+        caminho = Path(caminho)
+        caminho.parent.mkdir(parents=True, exist_ok=True)
+        novo = not caminho.exists()
+        con = sqlite3.connect(caminho)
+        base = cls(caminho, con)
+        if novo:
+            with con:
+                con.executescript(_ESQUEMA)
+                con.execute("INSERT INTO meta VALUES ('versao_esquema', ?)", (str(VERSAO_ESQUEMA),))
+        elif base.versao_esquema() > VERSAO_ESQUEMA:
+            versao = base.versao_esquema()
+            con.close()
+            raise RuntimeError(
+                f"Base com versão {versao} do esquema; esta ferramenta entende até "
+                f"{VERSAO_ESQUEMA}. Atualize o pref-scraper."
+            )
+        return base
+
+    def fechar(self):
+        self._con.close()
+
+    def versao_esquema(self) -> int:
+        return int(self._con.execute("SELECT valor FROM meta WHERE chave='versao_esquema'").fetchone()[0])
+
+    def backup(self, agora: datetime) -> Path:
+        destino = self.caminho.with_name(f"{self.caminho.stem}-{agora:%Y%m%d-%H%M%S}.bak")
+        copia = sqlite3.connect(destino)
+        with copia:
+            self._con.backup(copia)
+        copia.close()
+        return destino
+
+    # --- lotes ---------------------------------------------------------------------------------
+
+    def salvar_lotes(self, lotes: list[LoteCadastro]):
+        """Insere ou atualiza (a observação já gravada é preservada se a nova vier vazia)."""
+        with self._con:
+            for item in lotes:
+                self._con.execute(
+                    """INSERT INTO lote (inscricao, empreendimento, lote, matricula, observacao)
+                       VALUES (?, ?, ?, ?, ?)
+                       ON CONFLICT (inscricao) DO UPDATE SET
+                         empreendimento = excluded.empreendimento, lote = excluded.lote,
+                         matricula = excluded.matricula,
+                         observacao = CASE WHEN excluded.observacao = '' THEN observacao
+                                           ELSE excluded.observacao END""",
+                    (item.inscricao, item.empreendimento, item.lote, item.matricula, item.observacao),
+                )
+
+    def lotes(self) -> list[LoteCadastro]:
+        linhas = self._con.execute(
+            "SELECT inscricao, empreendimento, lote, matricula, observacao FROM lote ORDER BY lote"
+        )
+        return [LoteCadastro(*r) for r in linhas]
+
+    def definir_observacao(self, inscricao: str, texto: str):
+        with self._con:
+            self._con.execute("UPDATE lote SET observacao = ? WHERE inscricao = ?", (texto, inscricao))
+
+    # --- contratos (última importação) -----------------------------------------------------------
+
+    def substituir_contratos(
+        self,
+        parceiros: list[ParceiroLinha],
+        contratos: list[ContratoLinha],
+        arquivo: str,
+        agora: datetime,
+    ):
+        """Só troca parceiro/contrato; envios e consultas não são tocados."""
+        with self._con:
+            for tabela in ("parceiro", "contrato", "contrato_lote"):
+                self._con.execute(f"DELETE FROM {tabela}")
+            self._con.executemany(
+                "INSERT INTO parceiro VALUES (?, ?, ?, ?, ?, ?)",
+                [(p.codigo, p.nome, p.doc, p.rg, p.endereco, p.telefone) for p in parceiros],
+            )
+            for c in contratos:
+                self._con.execute(
+                    "INSERT INTO contrato VALUES (?, ?, ?, ?, ?)",
+                    (c.numero, c.situacao, c.parceiro, c.empreendimento, c.unidades),
+                )
+                self._con.executemany(
+                    "INSERT OR IGNORE INTO contrato_lote VALUES (?, ?, ?)",
+                    [(c.numero, c.empreendimento, lote) for lote in c.lotes],
+                )
+            self._con.execute(
+                "INSERT INTO importacao (data, arquivo, total_contratos, total_parceiros) VALUES (?,?,?,?)",
+                (agora.isoformat(), arquivo, len(contratos), len(parceiros)),
+            )
+
+    def ultima_importacao(self) -> ImportacaoRegistro | None:
+        r = self._con.execute(
+            "SELECT data, arquivo, total_contratos, total_parceiros FROM importacao ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+        return ImportacaoRegistro(datetime.fromisoformat(r[0]), r[1], r[2], r[3]) if r else None
+
+    def contratos_do_lote(self, empreendimento: str, lote: str) -> list[Contrato]:
+        linhas = self._con.execute(
+            """SELECT c.numero, c.situacao, p.nome, p.doc, p.rg, p.endereco, p.telefone
+               FROM contrato_lote cl
+               JOIN contrato c ON c.numero = cl.numero
+               LEFT JOIN parceiro p ON p.codigo = c.parceiro
+               WHERE cl.empreendimento = ? AND cl.lote = ?
+               ORDER BY c.numero""",
+            (empreendimento, lote),
+        )
+        return [
+            Contrato(r[0], r[1], Cliente(r[2] or "", r[3] or "", r[4] or "", r[5] or "", r[6]))
+            for r in linhas
+        ]
+
+    # --- consultas ao portal (histórico, só acrescenta) ---------------------------------------------
+
+    def registrar_consulta(
+        self,
+        inscricao: str,
+        agora: datetime,
+        proprietario: Titular | None,
+        divida_vencida: bool | None,
+        erro: str | None = None,
+    ):
+        with self._con:
+            self._con.execute(
+                """INSERT INTO consulta_portal
+                   (inscricao, data, ok, proprietario_nome, proprietario_doc, divida_vencida, erro)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    inscricao,
+                    agora.isoformat(),
+                    0 if erro else 1,
+                    proprietario.nome if proprietario else None,
+                    proprietario.doc if proprietario else None,
+                    None if divida_vencida is None else int(divida_vencida),
+                    erro,
+                ),
+            )
+
+    def ultima_consulta_valida(self, inscricao: str) -> Consulta | None:
+        r = self._con.execute(
+            """SELECT proprietario_nome, proprietario_doc, divida_vencida FROM consulta_portal
+               WHERE inscricao = ? AND ok = 1 ORDER BY id DESC LIMIT 1""",
+            (inscricao,),
+        ).fetchone()
+        return Consulta(Titular(r[0], r[1] or ""), bool(r[2])) if r else None
+
+    def ultimo_erro(self, inscricao: str) -> str | None:
+        """Erro da consulta mais recente, se ela falhou."""
+        r = self._con.execute(
+            "SELECT ok, erro FROM consulta_portal WHERE inscricao = ? ORDER BY id DESC LIMIT 1",
+            (inscricao,),
+        ).fetchone()
+        return r[1] if r and not r[0] else None
+
+    def consultados_no_dia(self, dia: date) -> set[str]:
+        linhas = self._con.execute(
+            "SELECT DISTINCT inscricao FROM consulta_portal WHERE ok = 1 AND substr(data, 1, 10) = ?",
+            (dia.isoformat(),),
+        )
+        return {r[0] for r in linhas}
+
+    # --- remessas e requerimentos -----------------------------------------------------------------
+
+    def criar_remessa(self, agora: datetime) -> int:
+        with self._con:
+            cur = self._con.execute("INSERT INTO remessa (criada_em) VALUES (?)", (agora.isoformat(),))
+            return cur.lastrowid
+
+    def registrar_requerimento(self, remessa: int, inscricao: str, dados: dict):
+        with self._con:
+            self._con.execute(
+                "INSERT INTO requerimento (remessa, inscricao, dados) VALUES (?, ?, ?)",
+                (remessa, inscricao, json.dumps(dados, ensure_ascii=False)),
+            )
+
+    def registrar_entrega(self, remessa: int, data: date, exceto: list[str] = ()):
+        r = self._con.execute("SELECT entregue_em FROM remessa WHERE id = ?", (remessa,)).fetchone()
+        if r is None:
+            raise ValueError(f"Remessa {remessa} não existe")
+        if r[0]:
+            raise ValueError(f"Remessa {remessa} já foi entregue em {r[0]}")
+        with self._con:
+            self._con.execute("UPDATE remessa SET entregue_em = ? WHERE id = ?", (data.isoformat(), remessa))
+            self._con.executemany(
+                "UPDATE requerimento SET enviado = 0 WHERE remessa = ? AND inscricao = ?",
+                [(remessa, i) for i in exceto],
+            )
+
+    def envio_do_lote(self, inscricao: str) -> Envio | None:
+        r = self._con.execute(
+            """SELECT r.entregue_em, q.dados FROM requerimento q JOIN remessa r ON r.id = q.remessa
+               WHERE q.inscricao = ? AND q.enviado = 1 AND r.entregue_em IS NOT NULL
+               ORDER BY r.entregue_em DESC, q.id DESC LIMIT 1""",
+            (inscricao,),
+        ).fetchone()
+        if r is None:
+            return None
+        cliente = json.loads(r[1]).get("cliente")
+        titular = Titular(cliente["nome"], cliente.get("doc", "")) if cliente else None
+        return Envio(date.fromisoformat(r[0]), titular)

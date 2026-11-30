@@ -183,3 +183,6 @@ pyrightconfig.json
 *.csv
 !tests/fixtures/**/*.csv
 .superpowers/
+*.db
+*.sqlite
+*.bak
