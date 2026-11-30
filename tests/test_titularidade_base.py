@@ -64,8 +64,8 @@ def test_salvar_lotes_atualiza_sem_apagar_observacao(base):
     base.salvar_lotes([lote()])
     base.definir_observacao("0001000000000001", "conferir com o cartório")
     base.salvar_lotes([lote(matricula="200")])
-    (l,) = base.lotes()
-    assert l.matricula == "200" and l.observacao == "conferir com o cartório"
+    (item,) = base.lotes()
+    assert item.matricula == "200" and item.observacao == "conferir com o cartório"
 
 
 def test_contratos_do_lote_junta_cliente_e_filtra_por_lote(base):
