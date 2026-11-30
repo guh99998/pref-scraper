@@ -256,7 +256,7 @@ def test_enviado_registra_entrega_e_vira_aguardando(servico, base, tmp_path):
 
 def test_enviado_avisa_quando_a_entrega_e_em_outra_data(servico, tmp_path):
     remessa = _gerar_remessa(servico, tmp_path)
-    r = servico.registrar_envio(remessa, date(2026, 11, 6))
+    r = servico.registrar_envio(remessa, date(2026, 11, 6), hoje=date(2026, 11, 6))
     assert len(r.avisos) == 1 and "04/11/2026" in r.avisos[0] and "defasada" in r.avisos[0]
 
 
@@ -285,3 +285,60 @@ def test_enviado_duas_vezes_e_recusado(servico, tmp_path):
     servico.registrar_envio(remessa, date(2026, 11, 4))
     with pytest.raises(EnvioInvalidoError, match="já"):
         servico.registrar_envio(remessa, date(2026, 11, 5))
+
+
+# --- correções da revisão --------------------------------------------------------------------------
+
+
+def test_lote_em_remessa_ainda_nao_entregue_nao_entra_em_outra_remessa(servico, base, tmp_path):
+    servico.verificar(portal_padrao())
+    primeira = servico.gerar(portal_padrao(), tmp_path, HOJE)
+    segunda = servico.gerar(portal_padrao(), tmp_path, HOJE)
+    assert segunda.remessa is None and segunda.incluidos == []
+    em_remessa = {lote.lote: r for lote, r in segunda.em_remessa}
+    assert em_remessa == {"A01": primeira.remessa, "A02": primeira.remessa}
+
+
+def test_lote_excluido_do_enviado_volta_a_poder_entrar_em_nova_remessa(servico, base, tmp_path):
+    servico.verificar(portal_padrao())
+    r1 = servico.gerar(portal_padrao(), tmp_path, HOJE)
+    servico.registrar_envio(r1.remessa, HOJE, exceto=["A02"])
+    servico.verificar(portal_padrao())  # nova verificação no mesmo dia: já feita, vale a de hoje
+    r2 = servico.gerar(portal_padrao(), tmp_path, HOJE)
+    assert [x.lote for x in r2.incluidos] == ["A02"]
+
+
+def test_exceto_ambiguo_entre_empreendimentos_e_erro(servico, base, tmp_path):
+    base.salvar_lotes([LoteCadastro("0002000000000011", "Outro Loteamento", "A01")])
+    rem = base.criar_remessa_com_requerimentos(
+        AGORA, [(INS["A01"], {}), ("0002000000000011", {})]
+    )
+    with pytest.raises(EnvioInvalidoError, match="ambígu"):
+        servico.registrar_envio(rem, HOJE, exceto=["A01"])
+    assert base.remessa(rem).entregue_em is None
+
+
+def test_remessa_some_se_o_pdf_nao_puder_ser_gravado(servico, base, tmp_path, monkeypatch):
+    servico.verificar(portal_padrao())
+
+    def trava(*a, **k):
+        raise PermissionError("arquivo aberto no leitor de PDF")
+
+    monkeypatch.setattr("pref_scraper.titularidade.servico.os.replace", trava)
+    with pytest.raises(PermissionError):
+        servico.gerar(portal_padrao(), tmp_path, HOJE)
+    assert not base.tem_remessas()
+    assert not list(tmp_path.glob("*.tmp")) and not list(tmp_path.glob("*.pdf"))
+
+
+def test_enviado_com_data_futura_e_recusado(servico, base, tmp_path):
+    remessa = _gerar_remessa(servico, tmp_path)
+    with pytest.raises(EnvioInvalidoError, match="futura"):
+        servico.registrar_envio(remessa, date(2062, 11, 5), hoje=HOJE)
+    assert base.remessa(remessa).entregue_em is None
+
+
+def test_enviado_com_data_anterior_a_geracao_e_recusado(servico, base, tmp_path):
+    remessa = _gerar_remessa(servico, tmp_path)
+    with pytest.raises(EnvioInvalidoError, match="anterior"):
+        servico.registrar_envio(remessa, date(2026, 11, 1), hoje=HOJE)

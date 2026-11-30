@@ -200,3 +200,13 @@ def test_consultado_em_devolve_a_data_da_ultima_consulta_valida(base):
     base.registrar_consulta("I1", AGORA, Titular("E", ""), False)
     base.registrar_consulta("I1", datetime(2026, 11, 5), None, None, erro="fora")
     assert base.consultado_em("I1") == AGORA
+
+
+def test_excluir_remessa_pendente_nao_apaga_remessa_entregue(base):
+    entregue = base.criar_remessa_com_requerimentos(AGORA, [("I1", {})])
+    base.registrar_entrega(entregue, date(2026, 11, 5))
+    pendente = base.criar_remessa_com_requerimentos(AGORA, [("I2", {})])
+    base.excluir_remessa_pendente(entregue)
+    base.excluir_remessa_pendente(pendente)
+    assert base.remessa(entregue) is not None and base.envio_do_lote("I1") is not None
+    assert base.remessa(pendente) is None and base.lotes_em_remessa_pendente() == {}

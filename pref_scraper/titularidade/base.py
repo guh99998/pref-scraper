@@ -305,6 +305,24 @@ class Base:
             )
             return remessa
 
+    def lotes_em_remessa_pendente(self) -> dict[str, int]:
+        """inscrição -> remessa já gerada e ainda não entregue (não pode entrar em outra)."""
+        linhas = self._con.execute(
+            """SELECT q.inscricao, MAX(q.remessa) FROM requerimento q JOIN remessa r ON r.id = q.remessa
+               WHERE r.entregue_em IS NULL AND q.enviado = 1 GROUP BY q.inscricao"""
+        )
+        return {i: r for i, r in linhas}
+
+    def excluir_remessa_pendente(self, remessa: int):
+        """Desfaz uma remessa que ainda não foi entregue (ex.: o PDF não pôde ser gravado)."""
+        with self._con:
+            self._con.execute(
+                "DELETE FROM requerimento WHERE remessa = ? AND remessa IN "
+                "(SELECT id FROM remessa WHERE id = ? AND entregue_em IS NULL)",
+                (remessa, remessa),
+            )
+            self._con.execute("DELETE FROM remessa WHERE id = ? AND entregue_em IS NULL", (remessa,))
+
     def remessa(self, remessa: int) -> RemessaRegistro | None:
         r = self._con.execute("SELECT id, criada_em, entregue_em FROM remessa WHERE id = ?", (remessa,)).fetchone()
         if r is None:

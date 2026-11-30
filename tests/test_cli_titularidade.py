@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import openpyxl
 import pytest
@@ -351,7 +351,11 @@ def test_enviado_registra_entrega(tmp_path, base_arg, config_arg, portal):
 def test_enviado_em_outra_data_avisa(tmp_path, base_arg, config_arg, portal):
     preparar_apto(tmp_path, base_arg, config_arg)
     rodar("gerar", "--pasta", str(tmp_path / "r"), *base_arg, *config_arg)
-    r = rodar("enviado", "--remessa", "1", "--data", "01/01/2030", *base_arg)
+    base = Base.abrir(tmp_path / "pasta" / "t.db")  # a remessa foi gerada há dois dias
+    base._con.execute("UPDATE remessa SET criada_em = ?", ((datetime.now() - timedelta(days=2)).isoformat(),))
+    base._con.commit()
+    base.fechar()
+    r = rodar("enviado", "--remessa", "1", "--data", datetime.now().strftime("%d/%m/%Y"), *base_arg)
     assert r.exit_code == 0 and "defasada" in r.output
 
 
@@ -375,3 +379,17 @@ def test_enviado_exceto(tmp_path, base_arg, config_arg, portal):
     base = Base.abrir(tmp_path / "pasta" / "t.db")
     assert base.envio_do_lote("0001000000000011") is None
     base.fechar()
+
+
+def test_enviado_com_data_futura_e_uso_incorreto(tmp_path, base_arg, config_arg, portal):
+    preparar_apto(tmp_path, base_arg, config_arg)
+    rodar("gerar", "--pasta", str(tmp_path / "r"), *base_arg, *config_arg)
+    r = rodar("enviado", "--remessa", "1", "--data", "01/01/2099", *base_arg)
+    assert r.exit_code == 2 and "futura" in r.output
+
+
+def test_gerar_duas_vezes_nao_duplica_a_remessa(tmp_path, base_arg, config_arg, portal):
+    preparar_apto(tmp_path, base_arg, config_arg)
+    rodar("gerar", "--pasta", str(tmp_path / "r"), *base_arg, *config_arg)
+    r = rodar("gerar", "--pasta", str(tmp_path / "r"), *base_arg, *config_arg)
+    assert "já na remessa 1" in r.output and not (tmp_path / "r" / "remessa-2.pdf").exists()

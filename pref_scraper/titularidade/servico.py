@@ -38,6 +38,7 @@ class ResultadoGeracao:
     incluidos: list[LoteCadastro] = field(default_factory=list)
     excluidos: list[tuple[LoteCadastro, Classificacao]] = field(default_factory=list)
     erros: list[tuple[LoteCadastro, str]] = field(default_factory=list)
+    em_remessa: list[tuple[LoteCadastro, int]] = field(default_factory=list)  # já em remessa não entregue
 
 
 @dataclass
@@ -138,9 +139,15 @@ class Servico:
             )
 
         resultado = ResultadoGeracao()
-        candidatos = [
-            lote for lote in self.base.lotes() if self.classificar_lote(lote, hoje).situacao is Situacao.APTO
-        ]
+        pendentes = self.base.lotes_em_remessa_pendente()
+        candidatos = []
+        for lote in self.base.lotes():
+            if self.classificar_lote(lote, hoje).situacao is not Situacao.APTO:
+                continue
+            if lote.inscricao in pendentes:  # evita requerimento duplicado enquanto o 'enviado' não vem
+                resultado.em_remessa.append((lote, pendentes[lote.inscricao]))
+            else:
+                candidatos.append(lote)
         for lote in candidatos:
             ok, detalhe = self._consultar(portal, lote)  # grava a consulta de agora
             if ao_consultar:
@@ -170,17 +177,25 @@ class Servico:
                 self._agora(), [(d.inscricao, d.como_dict()) for d in dados]
             )
             definitivo = pasta / f"remessa-{remessa}.pdf"
-            os.replace(provisorio, definitivo)
+            try:
+                os.replace(provisorio, definitivo)
+            except Exception:
+                self.base.excluir_remessa_pendente(remessa)  # sem arquivo, não fica remessa registrada
+                raise
         finally:
             provisorio.unlink(missing_ok=True)
         resultado.remessa, resultado.pdf = remessa, definitivo
         return resultado
 
-    def registrar_envio(self, remessa: int, data: date, exceto: list[str] = ()) -> ResultadoEnvio:
-        return registrar_envio(self.base, remessa, data, exceto)
+    def registrar_envio(
+        self, remessa: int, data: date, exceto: list[str] = (), hoje: date | None = None
+    ) -> ResultadoEnvio:
+        return registrar_envio(self.base, remessa, data, exceto, hoje or self._agora().date())
 
 
-def registrar_envio(base: Base, remessa: int, data: date, exceto: list[str] = ()) -> ResultadoEnvio:
+def registrar_envio(
+    base: Base, remessa: int, data: date, exceto: list[str] = (), hoje: date | None = None
+) -> ResultadoEnvio:
     """Registra a entrega de uma remessa. Só precisa da base (nem portal, nem configuração da empresa)."""
     registro = base.remessa(remessa)
     if registro is None:
@@ -188,21 +203,33 @@ def registrar_envio(base: Base, remessa: int, data: date, exceto: list[str] = ()
     if registro.entregue_em:
         raise EnvioInvalidoError(f"Remessa {remessa} já foi entregue em {registro.entregue_em:%d/%m/%Y}")
 
+    if data > (hoje or date.today()):
+        raise EnvioInvalidoError(f"Data futura: {data:%d/%m/%Y}")
+    if data < registro.criada_em.date():
+        raise EnvioInvalidoError(
+            f"Data anterior à geração da remessa ({registro.criada_em:%d/%m/%Y}): {data:%d/%m/%Y}"
+        )
+
     por_inscricao = {lote.inscricao: lote.lote for lote in base.lotes()}
-    da_remessa = {
-        por_inscricao.get(inscricao, inscricao): inscricao
-        for inscricao, _ in base.requerimentos_da_remessa(remessa)
-    }
+    da_remessa: dict[str, list[str]] = {}  # código do lote -> inscrições (mais de uma: outro empreendimento)
+    for inscricao, _ in base.requerimentos_da_remessa(remessa):
+        da_remessa.setdefault(por_inscricao.get(inscricao, inscricao), []).append(inscricao)
     codigos = [c.strip().upper() for c in exceto if c.strip()]
     fora = [c for c in codigos if c not in da_remessa]
     if fora:
         raise EnvioInvalidoError(f"Lote(s) fora da remessa {remessa}: {', '.join(fora)}")
+    ambiguos = [c for c in codigos if len(da_remessa[c]) > 1]
+    if ambiguos:
+        raise EnvioInvalidoError(
+            f"Lote(s) ambíguos na remessa {remessa} (há em mais de um empreendimento): {', '.join(ambiguos)}"
+        )
 
-    base.registrar_entrega(remessa, data, [da_remessa[c] for c in codigos])
+    base.registrar_entrega(remessa, data, [da_remessa[c][0] for c in codigos])
     avisos = []
     if data != registro.criada_em.date():
         avisos.append(
             f"A remessa foi gerada em {registro.criada_em:%d/%m/%Y} e entregue em {data:%d/%m/%Y}: "
             "a declaração de 'sem dívidas até a presente data' ficou defasada."
         )
-    return ResultadoEnvio(len(da_remessa) - len(set(codigos)), sorted(set(codigos)), avisos)
+    total = sum(len(v) for v in da_remessa.values())
+    return ResultadoEnvio(total - len(set(codigos)), sorted(set(codigos)), avisos)

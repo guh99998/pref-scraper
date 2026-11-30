@@ -59,7 +59,7 @@ class DebitosEmAbertoPage:
         datas = [c.text.strip() for c in celulas if c.text.strip()]
         if not datas:  # débitos na tela, mas nenhum vencimento lido: nunca "sem dívida"
             raise EstadoDesconhecidoError(
-                "A tela mostra débitos, mas nenhuma data de vencimento foi lida. O portal pode ter sido alterado."
+                "A tela mostra débitos, mas nenhuma data de vencimento foi lida (portal alterado?)."
             )
         return datas
 

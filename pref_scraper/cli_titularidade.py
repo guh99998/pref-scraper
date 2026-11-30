@@ -248,6 +248,8 @@ def gerar(
 
     for lote in r.incluidos:
         ui.resultado("+", lote.inscricao, lote.lote, "no PDF")
+    for lote, numero in r.em_remessa:
+        ui.resultado("-", lote.inscricao, lote.lote, f"já na remessa {numero}; falta registrar 'enviado'")
     for lote, c in r.excluidos:
         ui.resultado("-", lote.inscricao, lote.lote, f"{c.situacao.value} na reconsulta; fora do PDF")
     if r.remessa is None:
