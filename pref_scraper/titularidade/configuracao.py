@@ -6,7 +6,7 @@ from pathlib import Path
 
 from pref_scraper.titularidade.regras import Titular
 
-CHAVES = ("razao_social", "cnpj", "endereco", "cidade", "representante")
+CHAVES = ("razao_social", "nome_curto", "cnpj", "endereco", "cidade", "representante")
 EXEMPLO = "config/titularidade.exemplo.toml"
 
 
@@ -17,6 +17,7 @@ class ConfiguracaoError(Exception):
 @dataclass(frozen=True)
 class Empresa:
     razao_social: str
+    nome_curto: str
     cnpj: str
     endereco: str
     cidade: str

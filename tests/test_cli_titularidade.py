@@ -157,6 +157,7 @@ from pref_scraper.models import InformacoesImovel  # noqa: E402
 
 CONFIG = """[empresa]
 razao_social = "Empresa Exemplo Ltda"
+nome_curto = "Exemplo"
 cnpj = "11.222.333/0001-81"
 endereco = "Rua Exemplo, 100"
 cidade = "Monte Sião"

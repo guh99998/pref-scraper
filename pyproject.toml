@@ -14,10 +14,11 @@ dependencies = [
     "rich>=15",
     "pandas>=3",
     "openpyxl>=3.1",
+    "reportlab>=5",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "ruff>=0.6", "pip-audit>=2.7"]
+dev = ["pytest>=8", "ruff>=0.6", "pip-audit>=2.7", "pypdf>=6"]
 
 [project.scripts]
 pref-scraper = "pref_scraper.cli:app"
