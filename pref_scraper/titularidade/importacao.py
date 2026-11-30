@@ -119,6 +119,14 @@ def _validar_arquivo(arquivo) -> Path:
     return arquivo
 
 
+def _sem_repetidos(codigos: list[str], rotulo: str):
+    vistos: set[str] = set()
+    for c in codigos:
+        if c and c in vistos:
+            raise PlanilhaError(f"{rotulo.capitalize()} repetido na planilha: {rotulo} {c} aparece 2+ vezes")
+        vistos.add(c)
+
+
 def ler_planilha(arquivo, parceiros=None) -> PlanilhaContratos:
     """Contratos vêm da aba Sheet1 de `arquivo`. Parceiros vêm da aba Parceiros dele ou, se
     `parceiros` for dado, da primeira aba desse outro arquivo (exportação mais recente)."""
@@ -128,6 +136,9 @@ def ler_planilha(arquivo, parceiros=None) -> PlanilhaContratos:
     else:
         df_parceiros = _ler_aba(_validar_arquivo(parceiros), 0, _COLUNAS_PARCEIROS)
     df_contratos = _ler_aba(arquivo, ABA_CONTRATOS, _COLUNAS_CONTRATOS)
+
+    _sem_repetidos([_texto(v) for v in df_contratos["Nº contrato"]], "contrato")
+    _sem_repetidos([_texto(v) for v in df_parceiros["Código"]], "parceiro")
 
     parceiros = [
         ParceiroLinha(

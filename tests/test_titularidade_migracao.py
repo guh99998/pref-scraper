@@ -166,3 +166,42 @@ def test_data_de_envio_em_texto_nos_formatos_comuns(tmp_path, base, texto):
     cad, ctl = preparar(tmp_path, [["A01", NUM["A01"], "x", None, "x", texto, None]], [])
     migrar(base, cad, ctl, EMP, AGORA)
     assert base.envio_do_lote(INS["A01"]).data == date(2026, 9, 17)
+
+
+def test_inscricao_invalida_no_cadastro_diz_qual_lote(tmp_path, base):
+    cad = cadastro(tmp_path, [("A01", "", "m1"), ("A02", INS["A02"], "m2")])
+    ctl = controle(tmp_path, [], [])
+    with pytest.raises(PlanilhaError, match="A01"):
+        migrar(base, cad, ctl, EMP, AGORA)
+    assert base.lotes() == []
+
+
+def test_inscricao_invalida_no_controle_diz_qual_lote(tmp_path, base):
+    cad, ctl = preparar(tmp_path, [["A01", "abc", "x", None, "x", None, None]], [])
+    with pytest.raises(PlanilhaError, match="A01"):
+        migrar(base, cad, ctl, EMP, AGORA)
+
+
+def test_lote_combinado_com_numero_em_branco_nao_aborta(tmp_path, base):
+    pend = [["A01-02", None, "x", None, "x", datetime(2026, 9, 17), None]]
+    cad, ctl = preparar(tmp_path, pend, [])
+    r = migrar(base, cad, ctl, EMP, AGORA)
+    assert base.envio_do_lote(INS["A01"]).data == date(2026, 9, 17)
+    assert "lote combinado" in {d.tipo for d in r.divergencias}
+
+
+def test_mesma_inscricao_em_dois_lotes_do_cadastro_e_erro(tmp_path, base):
+    cad = cadastro(tmp_path, [("A01", INS["A01"], "m1"), ("A02", INS["A01"], "m2")])
+    ctl = controle(tmp_path, [], [])
+    with pytest.raises(PlanilhaError, match="repetida"):
+        migrar(base, cad, ctl, EMP, AGORA)
+    assert base.lotes() == []
+
+
+def test_lote_so_no_controle_com_inscricao_de_outro_lote_e_erro(tmp_path, base):
+    # B01 não está no cadastro e reaproveitaria a inscrição de A01: sobrescreveria o lote em silêncio
+    cad, ctl = preparar(
+        tmp_path, [["B01", NUM["A01"], "x", None, "x", None, None]], [], lotes_cadastro=("A01",)
+    )
+    with pytest.raises(PlanilhaError, match="repetida"):
+        migrar(base, cad, ctl, EMP, AGORA)

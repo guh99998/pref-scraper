@@ -74,6 +74,13 @@ def _expandir(codigo: str) -> list[str]:
     return [f"{quadra}{n:02d}" for n in range(ini, fim + 1)]
 
 
+def _inscricao(valor, lote: str, onde: str) -> str:
+    try:
+        return completar_inscricao(_texto(valor))
+    except ValueError as e:
+        raise PlanilhaError(f"Inscrição inválida no lote {lote} ({onde}): {_texto(valor)!r}") from e
+
+
 def migrar(
     base: Base, arquivo_cadastro, arquivo_controle, empreendimento: str, agora: datetime
 ) -> ResultadoMigracao:
@@ -90,7 +97,7 @@ def migrar(
         codigo = _texto(r["Lote"])
         if codigo:
             lotes[codigo] = LoteCadastro(
-                completar_inscricao(_texto(r["Inscrição"])), empreendimento, codigo, _texto(r["Matricula"])
+                _inscricao(r["Inscrição"], codigo, "cadastro"), empreendimento, codigo, _texto(r["Matricula"])
             )
 
     envios: dict[date, list[str]] = {}  # data -> inscrições
@@ -103,7 +110,8 @@ def migrar(
             data = _data(r["Enviado Prefeitura"])
             combinado = _expandir(codigo)
             codigos = combinado or [codigo]
-            inscricao_controle = completar_inscricao(_texto(r["Numero"]))
+            origem = "planilha de controle"
+            inscricao_controle = None if combinado else _inscricao(r["Numero"], codigo, origem)
 
             if combinado:
                 faltam = [c for c in codigos if c not in lotes]
@@ -134,6 +142,14 @@ def migrar(
                     resultado.envios_pendentes += 1
             elif concluido:
                 resultado.divergencias.append(Divergencia("concluído sem data de envio", codigo, ""))
+
+    por_inscricao: dict[str, list[str]] = {}
+    for item in lotes.values():
+        por_inscricao.setdefault(item.inscricao, []).append(item.lote)
+    repetidas = {i: c for i, c in por_inscricao.items() if len(c) > 1}
+    if repetidas:  # gravar sobrescreveria um lote com outro em silêncio
+        detalhe = "; ".join(f"{i} em {', '.join(c)}" for i, c in repetidas.items())
+        raise PlanilhaError(f"Inscrição repetida em mais de um lote: {detalhe}")
 
     base.salvar_lotes(list(lotes.values()))
     for data in sorted(envios):

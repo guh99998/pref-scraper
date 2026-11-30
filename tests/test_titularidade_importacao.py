@@ -233,3 +233,14 @@ def test_parceiros_arquivo_inexistente(tmp_path):
     principal = planilha(tmp_path, [contrato()], [PARCEIRO])
     with pytest.raises(PlanilhaError, match="não encontrado"):
         ler_planilha(principal, parceiros=tmp_path / "nao.xlsx")
+
+
+def test_numero_de_contrato_repetido_e_erro_claro(tmp_path):
+    linhas = [contrato("10"), contrato("10", unidades="QUADRA A LOTE 02")]
+    with pytest.raises(PlanilhaError, match="contrato 10"):
+        ler_planilha(planilha(tmp_path, linhas, [PARCEIRO]))
+
+
+def test_codigo_de_parceiro_repetido_e_erro_claro(tmp_path):
+    with pytest.raises(PlanilhaError, match="parceiro 1"):
+        ler_planilha(planilha(tmp_path, [contrato()], [PARCEIRO, PARCEIRO]))
