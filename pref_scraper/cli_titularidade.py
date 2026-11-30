@@ -9,14 +9,15 @@ import typer
 
 from pref_scraper import ui
 from pref_scraper.cli_comum import Contagem, iniciar, pasta_temporaria, plural, uso_incorreto
+from pref_scraper.painel.servidor import Painel, criar_servidor, novo_token
 from pref_scraper.planilha import PlanilhaError
 from pref_scraper.scraper_service import ScraperService
 from pref_scraper.titularidade.base import Base
-from pref_scraper.titularidade.caminhos import base_padrao, config_padrao, remessas_padrao
+from pref_scraper.titularidade.caminhos import base_padrao, config_padrao, pasta_dados, remessas_padrao
 from pref_scraper.titularidade.configuracao import ConfiguracaoError, carregar
-from pref_scraper.titularidade.importacao import comparar, ler_planilha
+from pref_scraper.titularidade.importacao import importar_contratos
+from pref_scraper.titularidade.migracao import EMPREENDIMENTO_PADRAO
 from pref_scraper.titularidade.migracao import migrar as migrar_planilhas
-from pref_scraper.titularidade.painel.servidor import Painel, criar_servidor, novo_token
 from pref_scraper.titularidade.relatorio import gravar_relatorio, montar_linhas
 from pref_scraper.titularidade.servico import (
     DadosAntigosError,
@@ -26,9 +27,6 @@ from pref_scraper.titularidade.servico import (
 )
 
 app = typer.Typer(help="Troca de titularidade do IPTU dos lotes vendidos.", no_args_is_help=True)
-
-EMPREENDIMENTO_PADRAO = "Jardim dos Lagos"
-
 
 OPCAO_BASE = typer.Option(
     None, "--base", help="Caminho do banco SQLite (padrão: Documentos/pref-scraper/titularidade.db)"
@@ -89,30 +87,22 @@ def importar(
 ):
     """Importa contratos e parceiros; nunca mexe em envios nem em consultas ao portal."""
     iniciar("titularidade importar", [("Arquivo", str(arquivo))])
-    try:
-        planilha = ler_planilha(arquivo, parceiros)
-    except PlanilhaError as e:
-        uso_incorreto(str(e))
-
     banco = _abrir(base)
     try:
-        if not banco.lotes():
-            uso_incorreto("A base está vazia. Rode 'titularidade migrar' antes de importar.")
-        divergencias = comparar(banco, planilha)
-        agora = datetime.now()
-        backup = banco.backup(agora)
-        banco.substituir_contratos(planilha.parceiros, planilha.contratos, arquivo.name, agora)
+        r = importar_contratos(banco, arquivo, parceiros, arquivo.name, datetime.now())
+    except PlanilhaError as e:
+        uso_incorreto(str(e))
     finally:
         banco.fechar()
 
-    _listar_divergencias(divergencias)
-    ui.aviso("*", f"Backup: {backup.name}")
+    _listar_divergencias(r.divergencias)
+    ui.aviso("*", f"Backup: {r.backup.name}")
     ui.aviso(
         "*",
-        f"{plural(len(planilha.contratos), 'contrato', 'contratos')} e "
-        f"{plural(len(planilha.parceiros), 'parceiro', 'parceiros')} importados; "
-        f"{planilha.ignorados} fora das situações elegíveis; "
-        f"{plural(len(divergencias), 'divergência', 'divergências')}",
+        f"{plural(r.contratos, 'contrato', 'contratos')} e "
+        f"{plural(r.parceiros, 'parceiro', 'parceiros')} importados; "
+        f"{r.ignorados} fora das situações elegíveis; "
+        f"{plural(len(r.divergencias), 'divergência', 'divergências')}",
     )
 
 
@@ -284,7 +274,6 @@ def enviado(
     ui.aviso("+", f"{registrados} como enviados na remessa {remessa}")
 
 
-@app.command("painel")
 def painel(
     porta: int = typer.Option(8765, "--porta", min=1024, max=65535, help="Porta local do painel"),
     sem_abrir: bool = typer.Option(False, "--sem-abrir", help="Não abre o navegador sozinho"),
@@ -293,18 +282,31 @@ def painel(
     base: Path | None = OPCAO_BASE,
     config: Path | None = OPCAO_CONFIG,
 ):
-    """Abre o painel no navegador (só neste computador): situações, verificar, gerar e entregas."""
-    iniciar("titularidade painel", [("Porta", str(porta))])
+    """Abre o painel no navegador (só neste computador): consultas, documentos, planilhas e titularidade."""
+    iniciar("painel", [("Porta", str(porta))])
+    empresa, config_erro = None, ""
     try:
         empresa = carregar(config or config_padrao())
     except ConfiguracaoError as e:
-        uso_incorreto(str(e))
+        config_erro = str(e)
+        ui.aviso("!", "Sem os dados da empresa, o painel não gera o requerimento da titularidade.")
+        ui.aviso("*", config_erro)
 
     token = novo_token()
-    servico = Painel(base or base_padrao(), empresa, criar_portal, pasta or remessas_padrao(), token, visivel)
+    servico = Painel(
+        base or base_padrao(),
+        empresa,
+        criar_portal,
+        pasta or remessas_padrao(),
+        token,
+        visivel,
+        pasta_saida=pasta_dados(),
+        config_erro=config_erro,
+    )
     try:
         servidor = criar_servidor(servico, porta)
     except OSError:
+        servico.fechar()
         uso_incorreto(f"Não foi possível usar a porta {porta} (já em uso?). Tente outra com --porta.")
 
     url = f"http://127.0.0.1:{servidor.server_address[1]}/?t={token}"
@@ -319,3 +321,7 @@ def painel(
             ui.aviso("!", "Havia uma tarefa em andamento: ela foi interrompida. Rode de novo para retomar.")
     finally:
         servidor.server_close()
+        servico.fechar()
+
+
+app.command("painel")(painel)  # também é o comando principal `pref-scraper painel` (ver cli.py)

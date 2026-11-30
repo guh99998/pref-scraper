@@ -7,17 +7,25 @@ class PlanilhaError(Exception):
     """Erro ao ler a planilha de inscrições (mensagem pronta para o usuário)."""
 
 
-def ler_inscricoes(arquivo, coluna: str) -> list[str]:
+def _ler(arquivo, **opcoes) -> pd.DataFrame:
     arquivo = Path(arquivo)
     if not arquivo.exists():
         raise PlanilhaError(f"Arquivo não encontrado: {arquivo}")
     if arquivo.suffix.lower() != ".xlsx":
         raise PlanilhaError(f"Formato não suportado ({arquivo.suffix}): use um arquivo .xlsx")
-
     try:
-        df = pd.read_excel(arquivo, dtype=str)
+        return pd.read_excel(arquivo, dtype=str, **opcoes)
     except Exception as e:
         raise PlanilhaError(f"Não foi possível ler a planilha: {e}") from e
+
+
+def ler_colunas(arquivo) -> list[str]:
+    """Cabeçalhos da primeira aba, para a tela oferecer a escolha da coluna das inscrições."""
+    return [str(c) for c in _ler(arquivo, nrows=0).columns]
+
+
+def ler_inscricoes(arquivo, coluna: str) -> list[str]:
+    df = _ler(arquivo)
 
     alvo = coluna.strip().lower()
     encontrada = next((c for c in df.columns if str(c).strip().lower() == alvo), None)

@@ -12,6 +12,18 @@ def _iso(valor) -> str | None:
     return valor.isoformat() if valor else None
 
 
+def estado_vazio(hoje: date) -> dict:
+    """O que a tela mostra enquanto a base ainda não existe (nada é criado em disco só por olhar)."""
+    return {
+        "gerado_em": hoje.isoformat(),
+        "total": 0,
+        "importacao": None,
+        "resumo": [],
+        "lotes": [],
+        "remessas": [],
+    }
+
+
 def montar_estado(servico: Servico, hoje: date, pasta_remessas: Path) -> dict:
     linhas = montar_linhas(servico, hoje)
     contagem = Counter(x.situacao for x in linhas)

@@ -10,9 +10,10 @@ from pref_scraper.cli_comum import descrever as _descrever
 from pref_scraper.cli_comum import iniciar as _iniciar
 from pref_scraper.cli_comum import uso_incorreto as _uso_incorreto
 from pref_scraper.cli_titularidade import app as titularidade_app
+from pref_scraper.cli_titularidade import painel
 from pref_scraper.documentos import Documento, selecionar
 from pref_scraper.planilha import PlanilhaError, ler_inscricoes
-from pref_scraper.relatorio import gravar_resultados_csv
+from pref_scraper.relatorio import gravar_resultados_csv, linha_resultado
 from pref_scraper.scraper_service import DocumentoIndisponivel, ScraperService
 
 app = typer.Typer(
@@ -41,6 +42,7 @@ def _versao(mostrar: bool):
         raise typer.Exit()
 
 app.add_typer(titularidade_app, name="titularidade")
+app.command("painel")(painel)
 
 
 @app.callback()
@@ -90,15 +92,6 @@ def _gerar_documentos(servico, inscricao: str, docs: list[Documento], contagem: 
             contagem.falhas += 1
 
 
-def _endereco(dados) -> str:
-    endereco = f"{dados.logradouro}, {dados.numero}" if dados.numero else dados.logradouro
-    if dados.complemento:
-        endereco += f" - {dados.complemento}"
-    if dados.bairro:
-        endereco += f" - {dados.bairro}"
-    return endereco
-
-
 @app.command("info")
 def info(inscricao: str = OPCAO_INSCRICAO, visivel: bool = OPCAO_VISIVEL):
     """Consulta informações e situação de débitos de um imóvel."""
@@ -117,7 +110,7 @@ def info(inscricao: str = OPCAO_INSCRICAO, visivel: bool = OPCAO_VISIVEL):
             ]
             dados = servico.dados
             if dados and dados.logradouro:
-                itens.append(("Endereço", _endereco(dados)))
+                itens.append(("Endereço", dados.endereco_completo))
             itens.append(("Situação", ui.debito(informacoes.existe_debito)))
             ui.bloco("+", f"Imóvel {inscricao}", itens)
             contagem.ok += 1
@@ -183,17 +176,14 @@ def lote(
                 except Exception as e:
                     mensagem = _descrever(e)
                     ui.resultado("!", inscricao, "", mensagem)
-                    linhas.append({"inscricao": inscricao, "proprietario": "", "quadra": "", "lote": "",
-                                   "existe_debito": "", "erro": mensagem})
+                    linhas.append(linha_resultado(inscricao, None, mensagem))
                     contagem.falhas += 1
                     continue
             ui.resultado(
                 "+", inscricao, inf.nome_proprietario,
                 Text.assemble(f"Qd {inf.quadra} Lt {inf.lote}  ", ui.debito(inf.existe_debito)),
             )
-            linhas.append({"inscricao": inscricao, "proprietario": inf.nome_proprietario,
-                           "quadra": inf.quadra, "lote": inf.lote,
-                           "existe_debito": "sim" if inf.existe_debito else "não", "erro": ""})
+            linhas.append(linha_resultado(inscricao, inf))
             contagem.ok += 1
     caminho = gravar_resultados_csv(pasta, linhas)
     ui.aviso("*", f"Resultados salvos em {caminho}")

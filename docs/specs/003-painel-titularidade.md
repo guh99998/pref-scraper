@@ -1,4 +1,4 @@
-# 003 — Painel da troca de titularidade
+# 003 — Painel local (tudo do pref-scraper + titularidade)
 
 ## Objetivo
 Dar uma tela no navegador para acompanhar os lotes e disparar as rotinas do dia a dia
@@ -37,3 +37,15 @@ Nada sai da máquina: o painel é um servidor local, sem serviços externos.
 - Erro de portal em um lote aparece no andamento e não interrompe os demais.
 - PDF só é servido para remessa existente (sem sair da pasta de remessas).
 - Teste manual em tela: filtro pela régua, busca, tarefa em andamento, formulário de entrega, uso por teclado e largura de celular.
+
+## Ampliação: painel geral (revisar)
+| Tema | Decisão |
+|---|---|
+| Comando | `pref-scraper painel` (e `titularidade painel`, igual). `python main.py` sem argumentos abre o painel |
+| Abas | Titularidade, Imóvel (`info` + `documentos`), Planilhas (`lote` + `lote-documentos`), Dados (`importar` + `migrar`) |
+| Envio de planilhas | Pela tela, em pasta temporária, só por id aleatório, `.xlsx` até 25 MB; apagadas ao usar ou ao encerrar. Nome enviado nunca vira caminho em disco |
+| Arquivos gerados | `Documentos/pref-scraper/documentos/<data-hora>/` e `consultas/<data-hora>/resultados.csv`; baixáveis só se forem `.pdf`/`.csv` dentro dessa pasta |
+| Abrir pasta | Botão que abre apenas a pasta de dados do painel no Explorer (nunca um caminho vindo da tela) |
+| Sem `titularidade.toml` | O painel abre; só `gerar` remessa é recusado com a explicação |
+| Importar/migrar | Rodam como tarefa (uma por vez), com a mesma função da CLI (`importar_contratos`) |
+| Fora do painel | `relatorio` por caminho livre e `--base`/`--config` seguem só na CLI |

@@ -17,6 +17,8 @@ O **Pref Scraper** automatiza o acesso ao portal imobiliário da Prefeitura de M
 - **`lote`**: consulta várias inscrições de uma planilha `.xlsx` e grava `resultados.csv`
 - **`lote-documentos`**: baixa PDFs para várias inscrições de uma planilha
 
+- **`painel`**: tela no navegador com tudo isso (consultar imóvel, documentos, planilhas, titularidade e importação de dados)
+
 Documentos suportados: Extrato de Pagamentos, Certidão Negativa de Débitos, Certidão de Existência, Valor Venal, Listagem de IPTUs e Carnê do IPTU.
 
 **Sobre "COM DÉBITOS":** o status só é `COM DÉBITOS` quando existe ao menos uma parcela **já vencida**. Parcelas em aberto com vencimento futuro aparecem como `SEM DÉBITOS`. Se a tela do portal não for reconhecida (por exemplo, o portal foi alterado), o resultado é **erro**, nunca "sem débitos".
@@ -166,21 +168,38 @@ pref-scraper titularidade enviado --remessa 3 --data 05/11/2026 [--exceto A01,B1
 pref-scraper titularidade relatorio --saida controle.xlsx
 ```
 
-**Painel no navegador** (spec `docs/specs/003-painel-titularidade.md`):
-
-```bash
-pref-scraper titularidade painel            # abre http://127.0.0.1:8765/?t=<token> no navegador
-pref-scraper titularidade painel --sem-abrir --porta 9000
-```
-
-O painel mostra a régua de situações dos lotes, a tabela com filtro e busca, os botões de verificar, gerar remessa
-e registrar entrega (com andamento em tempo real), os PDFs das remessas e o relatório Excel. Só este computador
-acessa (127.0.0.1, com token a cada execução) e nada vai para a internet. Deixe o terminal aberto enquanto usa;
-`Ctrl+C` encerra. `migrar` e `importar` continuam no terminal.
-
 Situações (calculadas, nunca gravadas): não verificado, concluído, revisão, sem cliente, aguardando, vencido e apto.
 `gerar` só inclui lotes aprovados em uma consulta feita na hora, porque o documento declara o imóvel sem dívidas
 "até a presente data". Se a última importação de contratos tiver mais de 7 dias, use `--aceitar-dados-antigos`.
+
+### `painel`: tudo pelo navegador
+
+```bash
+pref-scraper painel                  # abre http://127.0.0.1:8765/?t=<token> no navegador
+python main.py                       # o mesmo, sem instalar o comando (também serve para clique duplo)
+pref-scraper painel --sem-abrir --porta 9000
+```
+
+Deixe o terminal aberto enquanto usa; `Ctrl+C` encerra. Só este computador acessa (127.0.0.1, com um token novo a
+cada execução) e a página não carrega nada da internet. A tela se adapta a celular e tablet. Uma tarefa roda por vez,
+em segundo plano, com andamento; fechar a aba não interrompe, fechar o terminal sim.
+
+| Aba | O que faz |
+|-----|-----------|
+| **Titularidade** | régua de situações dos lotes, busca, verificar no portal, gerar remessa, registrar entrega, PDFs e relatório Excel |
+| **Imóvel** | informações e débitos de uma inscrição (`info`) e geração dos PDFs escolhidos (`documentos`) |
+| **Planilhas** | envia um `.xlsx`, escolhe a coluna das inscrições e consulta tudo gerando o `resultados.csv` (`lote`) ou baixa os PDFs (`lote-documentos`) |
+| **Dados** | importa os contratos do sistema da empresa e faz a carga inicial da base (`importar` e `migrar`) |
+
+**Como atualizar os dados da titularidade** (quando houver contratos novos): aba **Dados**, em *Atualizar os contratos*,
+escolha o Excel exportado do sistema (abas `Sheet1` e `Parceiros`; se tiver uma exportação de parceiros mais nova,
+envie-a no segundo campo) e clique em *Importar contratos*. Não precisa copiar nada para pasta nenhuma: o arquivo
+é lido, a base guarda uma cópia de segurança e as divergências (lote sem cliente, cliente que mudou etc.) aparecem na tela.
+Pelo terminal é o `titularidade importar`. Os arquivos enviados são temporários e apagados ao terminar.
+A **carga inicial** (`migrar`) só é feita uma vez, na primeira utilização.
+
+Os PDFs e CSVs gerados ficam em `Documentos/pref-scraper/` (`documentos/`, `consultas/`, `remessas/`); o botão
+*Abrir pasta dos arquivos* mostra a pasta. Sem o `titularidade.toml` o painel abre normalmente, mas não gera requerimentos.
 
 ## Modo Debug (`--visivel`)
 
@@ -223,7 +242,8 @@ pref-scraper/
     ├── models.py                # DadosImovel, InformacoesImovel
     ├── relatorio.py             # resultados.csv
     ├── cli_comum.py             # peças compartilhadas pelas CLIs (erros, contagem, banner)
-    ├── cli_titularidade.py      # comandos `titularidade`
+    ├── cli_titularidade.py      # comandos `titularidade` e `painel`
+    ├── painel/                  # servidor local, tarefas, uploads, operações e pagina.html
     ├── titularidade/            # lotes, regras, base SQLite, importação, migração, serviço, PDF e relatório
     ├── config/selectors.py      # seletores do portal
     ├── pages/                   # Page Objects (um por tela)

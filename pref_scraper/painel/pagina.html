@@ -1,0 +1,849 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pref Scraper</title>
+<link rel="icon" href="data:,">
+<style>
+:root {
+  --papel: #eceee9;
+  --superficie: #fafaf7;
+  --tinta: #1c2630;
+  --tinta-suave: #55616c;
+  --linha: #cfd4cc;
+  --acento: #0d5c63;
+  --acento-tinta: #ffffff;
+  --foco: #1b6fd1;
+  --apto: #2c8a58;
+  --concluido: #5d8176;
+  --vencido: #bf3a2b;
+  --revisao: #c4880f;
+  --aguardando: #3a72b8;
+  --nao-verificado: #8a949e;
+  --sem-cliente: #9a87ae;
+  --erro-fundo: #f7e3df;
+  --aviso-fundo: #f6ecd2;
+  --ok-fundo: #dfeee5;
+  --serifa: Cambria, "Source Serif 4", Georgia, serif;
+  --sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --alvo: 40px; /* altura mínima de toque */
+}
+@media (pointer: coarse) { :root { --alvo: 46px; } }
+:root[data-tema="escuro"] {
+  --papel: #12181d; --superficie: #1a2229; --tinta: #e6ebe7; --tinta-suave: #9aa6ae; --linha: #2e3a43;
+  --acento: #3fb0b9; --acento-tinta: #0b1316; --foco: #6aa8f0;
+  --erro-fundo: #3b1f1c; --aviso-fundo: #3a3118; --ok-fundo: #1c3428;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-tema="claro"]) {
+    --papel: #12181d; --superficie: #1a2229; --tinta: #e6ebe7; --tinta-suave: #9aa6ae; --linha: #2e3a43;
+    --acento: #3fb0b9; --acento-tinta: #0b1316; --foco: #6aa8f0;
+    --erro-fundo: #3b1f1c; --aviso-fundo: #3a3118; --ok-fundo: #1c3428;
+  }
+}
+* { box-sizing: border-box; }
+html { background: var(--papel); -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { margin: 0; background: var(--papel); color: var(--tinta); font: 15px/1.5 var(--sans); overflow-wrap: anywhere; }
+:focus-visible { outline: 3px solid var(--foco); outline-offset: 2px; }
+[hidden] { display: none !important; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+.pagina {
+  max-width: 1360px; margin: 0 auto; min-width: 0;
+  padding: 20px max(16px, env(safe-area-inset-right)) 72px max(16px, env(safe-area-inset-left));
+}
+
+header.topo { display: flex; flex-wrap: wrap; gap: 10px 24px; align-items: end; justify-content: space-between; }
+h1 { margin: 0; font: 600 clamp(24px, 4.5vw, 30px)/1.15 var(--serifa); letter-spacing: -0.01em; }
+.sub { margin: 4px 0 0; color: var(--tinta-suave); }
+.topo-acoes { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
+a.botao, button {
+  font: inherit; cursor: pointer; border-radius: 6px; padding: 8px 14px;
+  border: 1px solid var(--linha); background: var(--superficie); color: var(--tinta);
+  text-decoration: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: var(--alvo); text-align: center;
+}
+button.primario, a.botao.primario { background: var(--acento); border-color: var(--acento); color: var(--acento-tinta); font-weight: 600; }
+button:disabled { opacity: .5; cursor: not-allowed; }
+@media (hover: hover) { a.botao:hover, button:not(:disabled):hover { border-color: var(--acento); } }
+a.link { color: var(--acento); }
+
+/* Abas: rolam na horizontal em telas estreitas e ficam coladas no topo */
+.abas {
+  position: sticky; top: 0; z-index: 5; margin: 16px calc(-1 * max(16px, env(safe-area-inset-left))) 0;
+  padding: 8px max(16px, env(safe-area-inset-left)); background: var(--papel); border-bottom: 1px solid var(--linha);
+}
+[role="tablist"] { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; scroll-snap-type: x proximity; }
+[role="tablist"]::-webkit-scrollbar { display: none; }
+[role="tab"] { flex: 0 0 auto; scroll-snap-align: start; border-color: transparent; background: transparent; color: var(--tinta-suave); font-weight: 600; }
+[role="tab"][aria-selected="true"] { background: var(--superficie); border-color: var(--linha); color: var(--tinta); box-shadow: inset 0 -3px 0 var(--acento); }
+@media (max-width: 560px) { [role="tablist"] { gap: 2px; } [role="tab"] { padding: 8px 12px; } }
+
+.aviso { margin: 14px 0 0; padding: 10px 14px; border-radius: 6px; background: var(--aviso-fundo); }
+.aviso.erro { background: var(--erro-fundo); }
+.aviso.ok { background: var(--ok-fundo); }
+.aviso a { color: inherit; font-weight: 600; }
+
+.cartao { background: var(--superficie); border: 1px solid var(--linha); border-radius: 10px; padding: 16px; min-width: 0; }
+.cartao + .cartao { margin-top: 20px; }
+.cartao h2 { margin: 0 0 4px; font: 600 19px/1.25 var(--serifa); }
+.cartao h3 { margin: 16px 0 4px; font-size: 16px; }
+.ajuda { margin: 0 0 12px; color: var(--tinta-suave); font-size: 14px; }
+
+/* tarefa em andamento: aparece em qualquer aba */
+#tarefa { margin-top: 16px; }
+.barra { height: 10px; background: var(--linha); border-radius: 5px; overflow: hidden; margin-top: 10px; }
+.barra > i { display: block; height: 100%; width: 0; background: var(--acento); transition: width .4s ease; }
+.barra.indeterminada > i { width: 35%; animation: vai 1.4s ease-in-out infinite alternate; }
+@keyframes vai { from { margin-left: 0; } to { margin-left: 65%; } }
+@media (prefers-reduced-motion: reduce) {
+  .barra > i { transition: none; }
+  .barra.indeterminada > i { animation: none; width: 100%; opacity: .5; }
+}
+.t-titulo { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; align-items: baseline; }
+.t-titulo h2 { margin: 0; }
+.t-titulo h2:focus { outline: none; } /* o foco vai para o título só para leitores de tela anunciarem o fim */
+#t-texto { margin: 8px 0 0; }
+.mensagens { margin: 8px 0 0; padding: 0; list-style: none; max-height: 140px; overflow: auto; font-size: 13px; }
+.mensagens li { padding: 3px 0; border-top: 1px solid var(--linha); }
+.mensagens li.erro { color: var(--vencido); }
+#resultado { margin-top: 12px; }
+#resultado:empty { display: none; }
+dl.dados { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; margin: 0; }
+dl.dados dt { color: var(--tinta-suave); }
+dl.dados dd { margin: 0; }
+@media (max-width: 480px) { dl.dados { grid-template-columns: minmax(0, 1fr); gap: 0; } dl.dados dd { margin-bottom: 8px; } }
+.selo { display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: 13px; font-weight: 600; }
+.selo.ok { background: var(--ok-fundo); } .selo.erro { background: var(--erro-fundo); } .selo.aviso { background: var(--aviso-fundo); }
+
+/* formulários */
+.linha-form { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+.linha-form > div { flex: 1 1 150px; min-width: 0; }
+label, legend { display: block; font-size: 14px; color: var(--tinta-suave); margin: 10px 0 4px; padding: 0; }
+.linha-form label { margin-top: 0; }
+input, select {
+  font: inherit; color: inherit; background: var(--papel); border: 1px solid var(--linha);
+  border-radius: 6px; padding: 8px 10px; min-height: var(--alvo); width: 100%; max-width: 100%;
+}
+@media (max-width: 720px) { input, select { font-size: 16px; } } /* evita o zoom automático do iPhone */
+input[type="file"] { padding: 6px; }
+input[type="checkbox"], input[type="radio"] { width: 20px; height: 20px; min-height: 0; padding: 0; accent-color: var(--acento); flex: none; }
+fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.opcoes { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); gap: 2px 14px; }
+.opcao { display: flex; align-items: center; gap: 10px; margin: 0; padding: 6px 0; min-height: var(--alvo); font-size: 15px; color: var(--tinta); cursor: pointer; }
+.acoes { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+@media (max-width: 560px) { .acoes > button, .linha-form > button { width: 100%; } }
+details { margin-top: 16px; border-top: 1px solid var(--linha); padding-top: 12px; }
+summary { cursor: pointer; font-weight: 600; min-height: var(--alvo); display: flex; align-items: center; }
+.estado-envio { margin: 6px 0 0; font-size: 14px; color: var(--tinta-suave); }
+
+.colunas-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; align-items: start; }
+.colunas-2 > .cartao + .cartao { margin-top: 0; }
+@media (max-width: 900px) { .colunas-2 { grid-template-columns: minmax(0, 1fr); } .colunas-2 > .cartao + .cartao { margin-top: 20px; } }
+
+/* A régua: a base inteira numa faixa, proporcional à quantidade de lotes de cada situação */
+.regua-bloco { margin-top: 20px; }
+.regua-titulo { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0 0 12px; }
+.regua-titulo strong { font: 600 34px/1 var(--serifa); font-variant-numeric: lining-nums tabular-nums; }
+.regua-titulo span { color: var(--tinta-suave); }
+.regua { display: flex; height: 40px; border-radius: 6px; overflow: hidden; background: var(--linha); gap: 2px; }
+.regua button { flex: 1 1 0; min-width: 3px; padding: 0; border: 0; border-radius: 0; min-height: 0; color: #fff; font-weight: 600; font-size: 13px; }
+.regua button[aria-pressed="true"] { outline: 3px solid var(--tinta); outline-offset: -3px; }
+.legenda { display: flex; flex-wrap: wrap; gap: 6px 8px; margin: 12px 0 0; padding: 0; list-style: none; }
+.legenda button { padding: 4px 10px; min-height: 36px; font-size: 14px; }
+.legenda button[aria-pressed="true"] { border-color: var(--tinta); font-weight: 600; }
+.ponto { width: 10px; height: 10px; border-radius: 50%; display: inline-block; flex: none; }
+
+.grade { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 20px; margin-top: 20px; align-items: start; }
+.grade > aside { position: sticky; top: 72px; }
+@media (max-width: 1100px) { .grade { grid-template-columns: minmax(0, 1fr); } .grade > aside { position: static; order: -1; } }
+
+.busca { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 12px 0; }
+.busca input { flex: 1 1 240px; width: auto; }
+.contagem { color: var(--tinta-suave); font-size: 14px; }
+
+table { width: 100%; border-collapse: collapse; }
+caption { text-align: left; }
+th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--linha); vertical-align: top; }
+th { font-weight: 600; font-size: 14px; color: var(--tinta-suave); position: sticky; top: 0; background: var(--superficie); }
+td.lote { font: 600 16px/1.3 var(--serifa); white-space: nowrap; }
+td small { display: block; color: var(--tinta-suave); }
+.situacao { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.rolagem { max-height: 70vh; overflow: auto; border-top: 1px solid var(--linha); }
+.rolagem.curta { max-height: 360px; }
+.vazio { padding: 28px 8px; text-align: center; color: var(--tinta-suave); }
+
+/* telas estreitas: cada linha da tabela vira um cartão */
+@media (max-width: 720px) {
+  .tabela-resp thead { position: absolute; left: -9999px; }
+  .tabela-resp, .tabela-resp tbody, .tabela-resp tr, .tabela-resp td { display: block; width: 100%; }
+  .tabela-resp tr { padding: 12px 4px; border-bottom: 1px solid var(--linha); }
+  .tabela-resp td { border: 0; padding: 2px 6px; }
+  .tabela-resp td.lote { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; white-space: normal; }
+  .tabela-resp td[data-r]::before { content: attr(data-r) ": "; color: var(--tinta-suave); font-size: 13px; }
+  .tabela-resp td[data-r] small { display: inline; }
+  .rolagem { max-height: 75vh; }
+}
+
+ol.passos { list-style: none; margin: 0; padding: 0; counter-reset: passo; }
+ol.passos > li { counter-increment: passo; padding: 14px 0 14px 38px; position: relative; border-top: 1px solid var(--linha); }
+ol.passos > li:first-child { border-top: 0; padding-top: 4px; }
+ol.passos > li::before {
+  content: counter(passo); position: absolute; left: 0; top: 14px; width: 26px; height: 26px; border-radius: 50%;
+  background: var(--acento); color: var(--acento-tinta); font: 600 14px/26px var(--serifa); text-align: center;
+}
+ol.passos > li:first-child::before { top: 4px; }
+ol.passos h3 { margin: 0 0 2px; font-size: 16px; }
+ol.passos p { margin: 0 0 8px; color: var(--tinta-suave); font-size: 14px; }
+
+.remessa { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; padding: 10px 0; border-top: 1px solid var(--linha); }
+.remessa:first-of-type { border-top: 0; }
+.remessa b { font-family: var(--serifa); font-size: 16px; }
+.remessa .estado { color: var(--tinta-suave); font-size: 14px; flex-basis: 100%; }
+
+dialog { border: 1px solid var(--linha); border-radius: 10px; background: var(--superficie); color: var(--tinta); width: min(440px, calc(100% - 32px)); padding: 20px; }
+dialog::backdrop { background: rgba(0,0,0,.45); }
+dialog h2 { margin: 0 0 8px; font: 600 20px/1.2 var(--serifa); }
+dialog .botoes { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-top: 16px; }
+@media (max-width: 560px) {
+  dialog { margin: auto 0 0; width: 100%; max-width: none; border-radius: 14px 14px 0 0; padding-bottom: max(20px, env(safe-area-inset-bottom)); }
+  dialog .botoes > button { flex: 1 1 140px; }
+}
+</style>
+</head>
+<body>
+<div class="pagina">
+  <header class="topo">
+    <div>
+      <h1>Pref Scraper</h1>
+      <p class="sub">Portal imobiliário de Monte Sião-MG, neste computador</p>
+    </div>
+    <div class="topo-acoes">
+      <button type="button" id="abrir-pasta">Abrir pasta dos arquivos</button>
+      <button type="button" id="atualizar">Atualizar</button>
+    </div>
+  </header>
+
+  <nav class="abas" aria-label="Seções do painel">
+    <div role="tablist" id="abas">
+      <button type="button" role="tab" id="aba-titularidade" aria-controls="p-titularidade" data-aba="titularidade">Titularidade</button>
+      <button type="button" role="tab" id="aba-imovel" aria-controls="p-imovel" data-aba="imovel">Imóvel</button>
+      <button type="button" role="tab" id="aba-planilha" aria-controls="p-planilha" data-aba="planilha">Planilhas</button>
+      <button type="button" role="tab" id="aba-dados" aria-controls="p-dados" data-aba="dados">Dados</button>
+    </div>
+  </nav>
+
+  <div class="aviso erro" id="aviso-erro" role="alert" hidden></div>
+
+  <section class="cartao" id="tarefa" aria-labelledby="t-nome" hidden>
+    <div class="t-titulo"><h2 id="t-nome" tabindex="-1"></h2><span class="contagem" id="t-contagem"></span><button type="button" id="t-fechar">Fechar</button></div>
+    <div class="barra" id="barra"><i></i></div>
+    <p id="t-texto" aria-live="polite"></p>
+    <ul class="mensagens" id="mensagens"></ul>
+    <div id="resultado"></div>
+  </section>
+
+  <!-- ===================== Titularidade ===================== -->
+  <section role="tabpanel" id="p-titularidade" aria-labelledby="aba-titularidade" hidden>
+    <div class="aviso" id="aviso-importacao" hidden></div>
+
+    <section class="cartao regua-bloco" aria-labelledby="regua-t">
+      <h2 class="sr" id="regua-t">Lotes por situação</h2>
+      <p class="regua-titulo"><strong id="total">0</strong><span>lotes no controle. Toque numa situação para filtrar.</span></p>
+      <div class="regua" id="regua" role="group" aria-label="Proporção de lotes por situação"></div>
+      <ul class="legenda" id="legenda"></ul>
+    </section>
+
+    <div class="grade">
+      <section class="cartao" aria-labelledby="lotes-t">
+        <h2 id="lotes-t">Lotes</h2>
+        <div class="busca">
+          <input type="search" id="busca" placeholder="Buscar por lote, cliente ou inscrição" aria-label="Buscar lote">
+          <span class="contagem" id="contagem" aria-live="polite"></span>
+        </div>
+        <div class="rolagem">
+          <table class="tabela-resp">
+            <caption class="sr">Lotes e situação de cada um</caption>
+            <thead><tr><th scope="col">Lote</th><th scope="col">Cliente</th><th scope="col">Situação</th><th scope="col">Dívida vencida</th><th scope="col">Entrega</th><th scope="col">Observação</th></tr></thead>
+            <tbody id="corpo"></tbody>
+          </table>
+          <div class="vazio" id="vazio" hidden></div>
+        </div>
+      </section>
+
+      <aside>
+        <section class="cartao" aria-labelledby="rotina-t">
+          <h2 id="rotina-t">Rotina</h2>
+          <p class="ajuda">Na ordem: verificar, gerar e, depois de entregar na prefeitura, registrar a entrega.</p>
+          <ol class="passos">
+            <li>
+              <h3>Verificar no portal</h3>
+              <p>Consulta cada lote e atualiza a situação. Retoma de onde parou no mesmo dia.</p>
+              <div class="linha-form">
+                <div><label for="limite">Quantos lotes (opcional)</label><input id="limite" type="number" min="1" inputmode="numeric" placeholder="todos"></div>
+                <button type="button" class="primario" id="b-verificar">Verificar</button>
+              </div>
+            </li>
+            <li>
+              <h3>Gerar remessa dos aptos</h3>
+              <p>Consulta de novo os aptos e cria o PDF, uma página por lote.</p>
+              <button type="button" class="primario" id="b-gerar">Gerar remessa</button>
+            </li>
+            <li>
+              <h3>Registrar a entrega</h3>
+              <p>Informe a data em que a remessa foi entregue na prefeitura.</p>
+              <label for="r-remessa">Remessa</label>
+              <select id="r-remessa"></select>
+              <div class="linha-form" style="margin-top:10px">
+                <div><label for="r-data">Data da entrega</label><input id="r-data" type="date"></div>
+                <div><label for="r-exceto">Fora da entrega</label><input id="r-exceto" type="text" placeholder="A01, B12" autocapitalize="characters"></div>
+              </div>
+              <div class="acoes"><button type="button" class="primario" id="b-entrega">Registrar entrega</button></div>
+            </li>
+          </ol>
+        </section>
+
+        <section class="cartao" aria-labelledby="rem-t">
+          <h2 id="rem-t">Remessas</h2>
+          <div id="remessas"></div>
+          <a class="botao" id="baixar" href="#" download style="margin-top:12px">Baixar relatório Excel</a>
+        </section>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ===================== Imóvel ===================== -->
+  <section role="tabpanel" id="p-imovel" aria-labelledby="aba-imovel" hidden>
+    <div class="cartao" style="margin-top:20px">
+      <h2>Consultar um imóvel</h2>
+      <p class="ajuda">Digite a inscrição municipal para ver o proprietário, o endereço e se há dívida vencida, ou para baixar os documentos do imóvel.</p>
+      <div class="linha-form">
+        <div style="flex-basis:300px"><label for="i-inscricao">Inscrição municipal</label><input id="i-inscricao" type="text" inputmode="numeric" autocomplete="off" placeholder="0000000000000000"></div>
+        <button type="button" class="primario" id="b-info">Consultar situação</button>
+      </div>
+      <fieldset id="i-docs" style="margin-top:18px"><legend>Documentos em PDF</legend><div class="opcoes" data-docs></div></fieldset>
+      <div class="acoes"><button type="button" class="primario" id="b-docs">Gerar documentos escolhidos</button></div>
+      <p class="estado-envio">Os PDFs ficam na pasta de arquivos do painel. Um arquivo que já existe nunca é sobrescrito.</p>
+    </div>
+  </section>
+
+  <!-- ===================== Planilhas ===================== -->
+  <section role="tabpanel" id="p-planilha" aria-labelledby="aba-planilha" hidden>
+    <div class="cartao" style="margin-top:20px">
+      <h2>Consultar várias inscrições</h2>
+      <p class="ajuda">Envie uma planilha do Excel (.xlsx) com uma coluna de inscrições. O painel consulta uma por uma; uma falha não interrompe as demais.</p>
+      <label for="p-arquivo">Planilha</label>
+      <input id="p-arquivo" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+      <p class="estado-envio" id="p-estado" aria-live="polite"></p>
+      <div id="p-opcoes" hidden>
+        <label for="p-coluna">Coluna das inscrições</label>
+        <select id="p-coluna"></select>
+        <fieldset style="margin-top:14px"><legend>O que fazer com cada inscrição</legend>
+          <label class="opcao"><input type="radio" name="p-modo" value="consulta" checked> Consultar a situação e gerar o resultados.csv</label>
+          <label class="opcao"><input type="radio" name="p-modo" value="documentos"> Baixar documentos em PDF</label>
+        </fieldset>
+        <fieldset id="p-docs" hidden style="margin-top:8px"><legend>Documentos</legend><div class="opcoes" data-docs></div></fieldset>
+        <div class="acoes"><button type="button" class="primario" id="b-planilha">Processar planilha</button></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== Dados ===================== -->
+  <section role="tabpanel" id="p-dados" aria-labelledby="aba-dados" hidden>
+    <div class="colunas-2" style="margin-top:20px">
+      <div class="cartao">
+        <h2>Atualizar os contratos</h2>
+        <p class="ajuda">Sempre que tiver dados novos do sistema da empresa, envie aqui o Excel (abas <b>Sheet1</b> e <b>Parceiros</b>). Os contratos e parceiros são trocados; envios e consultas ao portal são mantidos. Antes, o painel guarda uma cópia de segurança da base.</p>
+        <p class="estado-envio" id="d-ultima"></p>
+        <label for="d-contratos">Excel do sistema (.xlsx)</label>
+        <input id="d-contratos" type="file" accept=".xlsx">
+        <p class="estado-envio" id="d-contratos-estado" aria-live="polite"></p>
+        <label for="d-parceiros">Parceiros mais recentes (opcional)</label>
+        <input id="d-parceiros" type="file" accept=".xlsx">
+        <p class="estado-envio" id="d-parceiros-estado" aria-live="polite"></p>
+        <div class="acoes"><button type="button" class="primario" id="b-importar" disabled>Importar contratos</button></div>
+      </div>
+
+      <div class="cartao">
+        <h2>Carga inicial</h2>
+        <p class="ajuda" id="d-carga-ajuda">Só na primeira vez: lê as planilhas atuais (lotes, inscrições, envios, datas e observações) e cria a base. Depois dela, use apenas a importação de contratos.</p>
+        <label for="d-cadastro">Planilha com a aba Dados (lote e inscrição)</label>
+        <input id="d-cadastro" type="file" accept=".xlsx">
+        <p class="estado-envio" id="d-cadastro-estado" aria-live="polite"></p>
+        <label for="d-controle">Planilha de controle (abas Pendentes e Concluidos)</label>
+        <input id="d-controle" type="file" accept=".xlsx">
+        <p class="estado-envio" id="d-controle-estado" aria-live="polite"></p>
+        <label for="d-empreendimento">Nome do empreendimento no sistema</label>
+        <input id="d-empreendimento" type="text" value="Jardim dos Lagos">
+        <div class="acoes"><button type="button" class="primario" id="b-migrar" disabled>Fazer a carga inicial</button></div>
+      </div>
+    </div>
+    <div class="cartao" style="margin-top:20px">
+      <h2>Onde ficam os arquivos</h2>
+      <p class="ajuda">A base, os PDFs, as remessas e os resultados ficam só neste computador, nesta pasta:</p>
+      <p id="d-pasta" style="margin:0 0 10px"></p>
+      <button type="button" id="abrir-pasta-2">Abrir a pasta</button>
+    </div>
+  </section>
+</div>
+
+<dialog id="dialogo" aria-labelledby="dialogo-t">
+  <h2 id="dialogo-t"></h2>
+  <p id="dialogo-texto"></p>
+  <div class="botoes">
+    <button type="button" id="d-cancelar">Cancelar</button>
+    <button type="button" class="primario" id="d-confirmar">Confirmar</button>
+  </div>
+</dialog>
+
+<script>
+"use strict";
+const TOKEN = new URLSearchParams(location.search).get("t") || "";
+const COR = {
+  "apto": "var(--apto)", "concluído": "var(--concluido)", "vencido": "var(--vencido)",
+  "revisão": "var(--revisao)", "aguardando": "var(--aguardando)",
+  "não verificado": "var(--nao-verificado)", "sem cliente": "var(--sem-cliente)",
+};
+const ORDEM = ["apto", "vencido", "aguardando", "revisão", "não verificado", "sem cliente", "concluído"];
+const ABAS = ["titularidade", "imovel", "planilha", "dados"];
+const NOMES = {
+  verificar: "Verificação no portal", gerar: "Geração da remessa", imovel: "Consulta do imóvel",
+  documentos: "Documentos do imóvel", planilha: "Consulta da planilha", "planilha-documentos": "Documentos da planilha",
+  importar: "Importação de contratos", migrar: "Carga inicial",
+};
+const $ = (id) => document.getElementById(id);
+let estado = null, assinaturaEstado = "", assinaturaTarefa = "";
+let filtro = null, temporizador = null, aba = "titularidade", dispensada = "";
+const envios = { planilha: null, contratos: null, parceiros: null, cadastro: null, controle: null };
+
+function el(tag, attrs, ...filhos) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === "class") e.className = v; else if (v !== null && v !== undefined && v !== false) e.setAttribute(k, v);
+  }
+  for (const f of filhos) if (f !== null && f !== undefined && f !== false) e.append(f instanceof Node ? f : document.createTextNode(f));
+  return e;
+}
+function data(iso) { if (!iso) return ""; const [a, m, d] = iso.slice(0, 10).split("-"); return `${d}/${m}/${a}`; }
+function plural(n, um, varios) { return `${n} ${n === 1 ? um : varios}`; }
+function ocupado() { return !!estado && estado.tarefa.situacao === "rodando"; }
+function linkArquivo(rel) { return `/api/arquivo?p=${encodeURIComponent(rel)}&t=${encodeURIComponent(TOKEN)}`; }
+function mostrarErro(msg, tipo) {
+  const a = $("aviso-erro");
+  a.textContent = msg || ""; a.hidden = !msg;
+  a.className = "aviso " + (tipo || "erro");
+}
+
+async function api(caminho, opcoes = {}) {
+  const cab = { "X-Token": TOKEN, ...(opcoes.headers || {}) };
+  if (!opcoes.bruto) cab["Content-Type"] = "application/json";
+  const r = await fetch(caminho, { method: opcoes.method, body: opcoes.body, headers: cab });
+  let corpo = {};
+  try { corpo = await r.json(); } catch (_) { /* resposta sem JSON */ }
+  if (!r.ok) { const e = new Error(corpo.erro || `Erro ${r.status}`); e.status = r.status; throw e; }
+  return corpo;
+}
+
+/* ---------- abas ---------- */
+function irPara(nome, foco) {
+  if (!ABAS.includes(nome)) nome = "titularidade";
+  aba = nome;
+  for (const n of ABAS) {
+    const ativa = n === nome, botao = $("aba-" + n);
+    botao.setAttribute("aria-selected", ativa); botao.tabIndex = ativa ? 0 : -1;
+    $("p-" + n).hidden = !ativa;
+  }
+  if (location.hash !== "#" + nome) history.replaceState(null, "", location.search + "#" + nome);
+  if (foco) $("aba-" + nome).focus();
+  $("aba-" + nome).scrollIntoView({ block: "nearest", inline: "center" });
+}
+for (const b of document.querySelectorAll("[role=tab]")) {
+  b.addEventListener("click", () => irPara(b.dataset.aba));
+  b.addEventListener("keydown", (ev) => {
+    const i = ABAS.indexOf(b.dataset.aba);
+    const novo = ev.key === "ArrowRight" ? i + 1 : ev.key === "ArrowLeft" ? i - 1 : ev.key === "Home" ? 0 : ev.key === "End" ? ABAS.length - 1 : null;
+    if (novo !== null) { ev.preventDefault(); irPara(ABAS[(novo + ABAS.length) % ABAS.length], true); }
+  });
+}
+
+/* ---------- titularidade ---------- */
+function desenharRegua() {
+  const regua = $("regua"), legenda = $("legenda");
+  regua.replaceChildren(); legenda.replaceChildren();
+  $("total").textContent = estado.total;
+  const itens = [...estado.resumo].sort((a, b) => ORDEM.indexOf(a.situacao) - ORDEM.indexOf(b.situacao));
+  for (const it of itens) {
+    const ativo = filtro === it.situacao;
+    const seg = el("button", {
+      type: "button", "aria-pressed": ativo, style: `background:${COR[it.situacao]};flex-grow:${it.total}`,
+      title: `${it.situacao}: ${plural(it.total, "lote", "lotes")}`, "aria-label": `${it.situacao}, ${plural(it.total, "lote", "lotes")}`,
+    }, it.total >= 12 ? String(it.total) : "");
+    seg.addEventListener("click", () => alternarFiltro(it.situacao));
+    regua.append(seg);
+    const chip = el("button", { type: "button", "aria-pressed": ativo },
+      el("span", { class: "ponto", style: `background:${COR[it.situacao]}` }), `${it.situacao} `, el("b", {}, String(it.total)));
+    chip.addEventListener("click", () => alternarFiltro(it.situacao));
+    legenda.append(el("li", {}, chip));
+  }
+  if (filtro) {
+    const limpar = el("button", { type: "button" }, "Mostrar todos");
+    limpar.addEventListener("click", () => alternarFiltro(null));
+    legenda.append(el("li", {}, limpar));
+  }
+}
+function alternarFiltro(s) { filtro = filtro === s ? null : s; desenharRegua(); desenharTabela(); }
+
+function desenharTabela() {
+  const termo = $("busca").value.trim().toLowerCase();
+  const linhas = estado.lotes.filter((l) =>
+    (!filtro || l.situacao === filtro) &&
+    (!termo || [l.lote, l.cliente, l.inscricao, l.proprietario].join(" ").toLowerCase().includes(termo)));
+  const corpo = $("corpo");
+  corpo.replaceChildren();
+  for (const l of linhas) {
+    const notas = [l.alerta, l.motivos, l.erro ? `Última consulta falhou: ${l.erro}` : "", l.observacao].filter(Boolean);
+    const entrega = l.enviado_em ? `${data(l.enviado_em)}${l.dias_desde_envio != null ? ` (${plural(l.dias_desde_envio, "dia", "dias")})` : ""}` : "";
+    const situacao = el("span", { class: "situacao" }, el("span", { class: "ponto", style: `background:${COR[l.situacao]}` }), l.situacao);
+    corpo.append(el("tr", {},
+      el("td", { class: "lote" }, el("span", {}, l.lote, el("small", {}, l.inscricao))),
+      el("td", {}, l.cliente || "Sem contrato", l.proprietario ? el("small", {}, `No portal: ${l.proprietario}`) : ""),
+      el("td", { "data-r": "Situação" }, situacao),
+      el("td", { "data-r": "Dívida vencida" }, l.divida_vencida === "sim" ? "Sim" : l.divida_vencida === "não" ? "Não" : "Sem consulta",
+        l.consultado_em ? el("small", {}, `consultado em ${data(l.consultado_em)}`) : ""),
+      el("td", { "data-r": "Entrega" }, entrega || "Não enviado"),
+      el("td", {}, ...notas.map((n) => el("small", {}, n)))));
+  }
+  $("contagem").textContent = plural(linhas.length, "lote", "lotes") + (linhas.length !== estado.total ? ` de ${estado.total}` : "");
+  const vazio = $("vazio");
+  vazio.replaceChildren();
+  if (estado.total === 0) {
+    vazio.append("A base está vazia. Faça a carga inicial na aba ", el("a", { href: "#dados", class: "link" }, "Dados"), ".");
+  } else if (linhas.length === 0) vazio.textContent = "Nenhum lote com esse filtro ou busca.";
+  vazio.hidden = linhas.length !== 0;
+}
+
+function desenharRemessas() {
+  const lista = $("remessas"), select = $("r-remessa"), anterior = select.value;
+  lista.replaceChildren(); select.replaceChildren();
+  if (!estado.remessas.length) lista.append(el("p", { class: "ajuda" }, "Nenhuma remessa ainda. Gere uma no passo 2."));
+  for (const r of estado.remessas) {
+    const pdf = r.pdf ? el("a", { class: "link", href: `/remessa/${r.id}.pdf?t=${encodeURIComponent(TOKEN)}`, target: "_blank", rel: "noopener" }, "Abrir PDF") : el("span", { class: "estado" }, "PDF não encontrado");
+    lista.append(el("div", { class: "remessa" },
+      el("span", {}, el("b", {}, `Remessa ${r.id}`), ` · ${plural(r.lotes, "lote", "lotes")}`), pdf,
+      el("span", { class: "estado" }, `Gerada em ${data(r.criada_em)}. ${r.entregue_em ? `Entregue em ${data(r.entregue_em)}.` : "Ainda não entregue."}`)));
+    if (!r.entregue_em) select.append(el("option", { value: r.id }, `Remessa ${r.id} (${plural(r.lotes, "lote", "lotes")})`));
+  }
+  if (!select.options.length) select.append(el("option", { value: "" }, "Nenhuma remessa aguardando entrega"));
+  if ([...select.options].some((o) => o.value === anterior)) select.value = anterior;
+}
+
+function desenharAvisos() {
+  const imp = estado.importacao, aviso = $("aviso-importacao");
+  aviso.replaceChildren();
+  let texto = null;
+  if (!estado.empresa_configurada) {
+    texto = ["Faltam os dados da empresa para gerar o requerimento (arquivo titularidade.toml). ", estado.config_erro || ""];
+  } else if (estado.total === 0) texto = null;
+  else if (!imp) texto = ["Faltam os contratos. Envie o Excel na aba ", el("a", { href: "#dados" }, "Dados"), "."];
+  else if (imp.dias > estado.limite_dias_dados_antigos) {
+    texto = [`Os contratos foram importados há ${imp.dias} dias. Atualize na aba `, el("a", { href: "#dados" }, "Dados"), " antes de gerar remessas."];
+  }
+  if (texto) aviso.append(...texto);
+  aviso.hidden = !texto;
+}
+
+/* ---------- documentos (caixas de seleção usadas em duas abas) ---------- */
+function montarDocumentos() {
+  for (const caixa of document.querySelectorAll("[data-docs]")) {
+    if (caixa.children.length) continue;
+    const grupo = "doc-" + Math.random().toString(36).slice(2, 7);
+    const todos = el("input", { type: "checkbox", id: grupo + "-todos" });
+    caixa.append(el("label", { class: "opcao" }, todos, el("b", {}, "Todos")));
+    const marcas = estado.documentos.map((d) => {
+      const c = el("input", { type: "checkbox", value: d.flag });
+      caixa.append(el("label", { class: "opcao" }, c, d.nome));
+      return c;
+    });
+    todos.addEventListener("change", () => marcas.forEach((c) => { c.checked = todos.checked; }));
+    marcas.forEach((c) => c.addEventListener("change", () => { todos.checked = marcas.every((x) => x.checked); }));
+  }
+}
+function documentosEscolhidos(idFieldset) {
+  return [...document.querySelectorAll(`#${idFieldset} input[value]`)].filter((c) => c.checked).map((c) => c.value);
+}
+
+/* ---------- tarefa e resultado ---------- */
+function resumoResultado(t) {
+  const r = t.resultado || {};
+  switch (t.nome) {
+    case "verificar":
+      return `Verificação concluída: ${plural(r.ok, "lote consultado", "lotes consultados")}, ${plural(r.erros, "falha", "falhas")}` +
+        (r.ja_feitos ? `, ${r.ja_feitos} já feitos hoje` : "") + (r.restantes ? `, ${r.restantes} ainda por fazer` : "") + ".";
+    case "gerar": {
+      if (r.remessa == null) return "Nenhum lote apto: nada foi gerado. Verifique no portal antes.";
+      const fora = (r.excluidos || []).length + (r.erros || []).length + (r.em_remessa || []).length;
+      return `Remessa ${r.remessa} gerada com ${plural(r.incluidos.length, "lote", "lotes")}` + (fora ? `; ${plural(fora, "lote ficou", "lotes ficaram")} de fora.` : ".");
+    }
+    case "imovel": return r.existe_debito ? "Há dívida vencida neste imóvel." : "Sem dívida vencida neste imóvel.";
+    case "documentos": case "planilha-documentos":
+      return `${plural(r.ok, "documento gerado", "documentos gerados")}` + (r.ignorados ? `, ${r.ignorados} indisponíveis` : "") + (r.erros ? `, ${plural(r.erros, "falha", "falhas")}` : "") + ".";
+    case "planilha": return `${plural(r.total, "inscrição consultada", "inscrições consultadas")}, ${plural(r.erros, "falha", "falhas")}.`;
+    case "importar": return `${plural(r.contratos, "contrato importado", "contratos importados")} e ${plural(r.parceiros, "parceiro", "parceiros")}; ${plural(r.divergencias.length, "divergência", "divergências")} para conferir.`;
+    case "migrar": return `${plural(r.lotes, "lote", "lotes")} carregados em ${plural(r.remessas, "remessa", "remessas")}; ${plural(r.divergencias.length, "divergência", "divergências")} para conferir.`;
+    default: return "Concluído.";
+  }
+}
+function desenharResultado(t) {
+  const caixa = $("resultado"), r = t.resultado;
+  caixa.replaceChildren();
+  if (t.situacao !== "concluida" || !r) return;
+  if (t.nome === "imovel") {
+    caixa.append(el("dl", { class: "dados" },
+      el("dt", {}, "Inscrição"), el("dd", {}, r.inscricao),
+      el("dt", {}, "Proprietário"), el("dd", {}, r.proprietario),
+      el("dt", {}, "Quadra e lote"), el("dd", {}, `${r.quadra} / ${r.lote}`),
+      el("dt", {}, "Endereço"), el("dd", {}, r.endereco || "Não informado"),
+      el("dt", {}, "Dívida vencida"), el("dd", {}, el("span", { class: "selo " + (r.existe_debito ? "erro" : "ok") }, r.existe_debito ? "Com débitos" : "Sem débitos"))));
+  } else if (t.nome === "documentos" || t.nome === "planilha-documentos") {
+    const mostrarInscricao = t.nome === "planilha-documentos";
+    const corpo = el("tbody", {}, ...r.itens.map((i) => el("tr", {},
+      el("td", { class: "lote" }, mostrarInscricao ? i.inscricao : (i.documento || "Imóvel")),
+      el("td", { "data-r": mostrarInscricao ? "Documento" : null }, mostrarInscricao ? (i.documento || "Imóvel") : ""),
+      el("td", { "data-r": "Situação" }, el("span", { class: "selo " + (i.estado === "ok" ? "ok" : i.estado === "erro" ? "erro" : "aviso") }, i.estado === "ok" ? "Gerado" : i.estado === "erro" ? "Falhou" : "Indisponível"),
+        i.detalhe ? el("small", {}, i.detalhe) : ""),
+      el("td", {}, i.arquivo ? el("a", { class: "link", href: linkArquivo(i.arquivo), target: "_blank", rel: "noopener" }, "Abrir PDF") : ""))));
+    caixa.append(el("div", { class: "rolagem curta" }, el("table", { class: "tabela-resp" },
+      el("thead", {}, el("tr", {}, el("th", {}, mostrarInscricao ? "Inscrição" : "Documento"), el("th", {}, mostrarInscricao ? "Documento" : ""), el("th", {}, "Situação"), el("th", {}, "Arquivo"))), corpo)));
+    caixa.append(el("p", { class: "ajuda", style: "margin-top:10px" }, `Salvos em ${estado.saida}/${r.pasta}`));
+  } else if (t.nome === "planilha") {
+    const corpo = el("tbody", {}, ...r.linhas.map((l) => el("tr", {},
+      el("td", { class: "lote" }, l.inscricao),
+      el("td", { "data-r": "Proprietário" }, l.proprietario || ""),
+      el("td", { "data-r": "Quadra / Lote" }, l.quadra ? `${l.quadra} / ${l.lote}` : ""),
+      el("td", { "data-r": "Dívida vencida" }, l.erro ? el("span", { class: "selo erro" }, "Falhou") : l.existe_debito === "sim" ? el("span", { class: "selo erro" }, "Com débitos") : el("span", { class: "selo ok" }, "Sem débitos"),
+        l.erro ? el("small", {}, l.erro) : ""))));
+    caixa.append(el("a", { class: "botao primario", href: linkArquivo(r.csv), download: "resultados.csv" }, "Baixar resultados.csv"));
+    caixa.append(el("div", { class: "rolagem curta", style: "margin-top:12px" }, el("table", { class: "tabela-resp" },
+      el("thead", {}, el("tr", {}, ...["Inscrição", "Proprietário", "Quadra / Lote", "Dívida vencida"].map((h) => el("th", {}, h)))), corpo)));
+  } else if (t.nome === "importar" || t.nome === "migrar") {
+    if (t.nome === "importar") caixa.append(el("p", { class: "ajuda" }, `Cópia de segurança da base: ${r.backup}. ${r.ignorados} contratos ficaram fora das situações elegíveis.`));
+    const grupos = new Map();
+    for (const d of r.divergencias) { if (!grupos.has(d.tipo)) grupos.set(d.tipo, []); grupos.get(d.tipo).push(d); }
+    if (!grupos.size) caixa.append(el("p", {}, "Nenhuma divergência: tudo bate com o cadastro."));
+    for (const [tipo, lista] of grupos) {
+      caixa.append(el("details", {}, el("summary", {}, `${tipo} (${lista.length})`),
+        el("ul", { class: "mensagens", style: "max-height:220px" }, ...lista.slice(0, 300).map((d) => el("li", {}, d.lote ? `${d.lote}: ${d.detalhe}` : d.detalhe)))));
+    }
+  } else if (t.nome === "gerar" && r.remessa != null) {
+    caixa.append(el("a", { class: "botao primario", href: `/remessa/${r.remessa}.pdf?t=${encodeURIComponent(TOKEN)}`, target: "_blank", rel: "noopener" }, `Abrir o PDF da remessa ${r.remessa}`));
+  }
+}
+function desenharTarefa() {
+  const t = estado.tarefa, caixa = $("tarefa");
+  const sig = JSON.stringify([t.nome, t.situacao, t.feitos, t.total, t.mensagens.length, t.erro]);
+  caixa.hidden = t.situacao === "ocioso" || (t.situacao !== "rodando" && sig === dispensada);
+  $("t-fechar").hidden = t.situacao === "rodando";
+  if (caixa.hidden) return;
+  const assinatura = JSON.stringify([t.nome, t.situacao, t.feitos, t.total, t.mensagens.length, t.erro]);
+  if (assinatura === assinaturaTarefa) return;
+  assinaturaTarefa = assinatura;
+  const cheia = t.total > 0, nome = NOMES[t.nome] || t.nome;
+  $("t-nome").textContent = nome;
+  $("t-contagem").textContent = t.situacao === "rodando" && cheia ? `${t.feitos} de ${t.total}` : "";
+  const barra = $("barra");
+  barra.hidden = t.situacao !== "rodando";
+  barra.classList.toggle("indeterminada", t.situacao === "rodando" && !cheia);
+  barra.firstElementChild.style.width = t.situacao === "rodando" && !cheia ? "" : `${cheia ? Math.min(100, (t.feitos / t.total) * 100) : 100}%`;
+  let texto = "";
+  if (t.situacao === "rodando") texto = `${nome} em andamento${cheia ? `: ${t.feitos} de ${t.total}` : "…"}`;
+  else if (t.situacao === "erro") texto = `${nome} parou: ${t.erro}`;
+  else texto = resumoResultado(t);
+  $("t-texto").textContent = texto;
+  const ul = $("mensagens");
+  ul.hidden = !t.mensagens.length;
+  ul.replaceChildren(...t.mensagens.map((m) => el("li", { class: m.tipo }, m.texto)));
+  ul.scrollTop = ul.scrollHeight;
+  desenharResultado(t);
+}
+
+function atualizarBotoes() {
+  const parado = !ocupado();
+  const remessa = !!$("r-remessa").value;
+  $("b-verificar").disabled = !parado;
+  $("b-gerar").disabled = !parado;
+  $("b-entrega").disabled = !parado || !remessa;
+  $("b-info").disabled = !parado;
+  $("b-docs").disabled = !parado;
+  $("b-planilha").disabled = !parado || !envios.planilha;
+  $("b-importar").disabled = !parado || !envios.contratos;
+  $("b-migrar").disabled = !parado || !(envios.cadastro && envios.controle);
+}
+
+function desenharDados() {
+  const imp = estado.importacao;
+  $("d-ultima").textContent = imp
+    ? `Última importação: ${data(imp.data)} (${imp.dias === 0 ? "hoje" : "há " + plural(imp.dias, "dia", "dias")}), arquivo ${imp.arquivo}.`
+    : "Nenhuma importação de contratos ainda.";
+  $("d-pasta").textContent = estado.saida;
+  $("d-carga-ajuda").textContent = estado.total > 0
+    ? "A base já tem lotes: esta carga só serve na primeira vez e será recusada se já foi feita."
+    : "Primeiro passo: lê as planilhas atuais (lotes, inscrições, envios, datas e observações) e cria a base. Depois dela, use a importação de contratos.";
+}
+
+function desenhar() {
+  desenharAvisos(); desenharRegua(); desenharTabela(); desenharRemessas(); desenharDados(); montarDocumentos();
+  $("baixar").href = `/api/relatorio.xlsx?t=${encodeURIComponent(TOKEN)}`;
+}
+
+/* ---------- dados e ações ---------- */
+async function atualizar() {
+  try {
+    const novo = await api("/api/estado");
+    const assinatura = JSON.stringify({ ...novo, tarefa: null });
+    const mudou = assinatura !== assinaturaEstado;
+    assinaturaEstado = assinatura;
+    const antes = estado && estado.tarefa;
+    estado = novo;
+    mostrarErro("");
+    if (mudou) desenhar();
+    desenharTarefa();
+    atualizarBotoes();
+    if (antes && antes.situacao === "rodando" && novo.tarefa.situacao !== "rodando") $("t-nome").focus({ preventScroll: true });
+  } catch (e) {
+    mostrarErro(e.status === 403 ? "Acesso negado. Abra o painel pelo endereço que o comando 'pref-scraper painel' mostrou no terminal." : `Não foi possível atualizar: ${e.message}`);
+  }
+  agendar();
+}
+function agendar() {
+  clearTimeout(temporizador);
+  temporizador = setTimeout(atualizar, estado && ocupado() ? 1500 : 15000);
+}
+async function acao(caminho, corpo) {
+  try {
+    mostrarErro("");
+    const r = await api(caminho, { method: "POST", body: JSON.stringify(corpo || {}) });
+    assinaturaTarefa = "";
+    await atualizar();
+    if (r.iniciado) $("tarefa").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "nearest" });
+    return r;
+  } catch (e) { mostrarErro(e.message); return null; }
+}
+function confirmar(titulo, texto) {
+  return new Promise((resolver) => {
+    const d = $("dialogo");
+    $("dialogo-t").textContent = titulo; $("dialogo-texto").textContent = texto;
+    const fim = (v) => { d.close(); resolver(v); };
+    $("d-confirmar").onclick = () => fim(true);
+    $("d-cancelar").onclick = () => fim(false);
+    d.oncancel = () => resolver(false);
+    d.showModal();
+  });
+}
+
+/* envio de planilhas: sobe o arquivo assim que é escolhido e mostra o resultado ao lado */
+async function enviarPlanilha(input, chave, estadoId, aoPronto) {
+  const alvo = $(estadoId), arquivo = input.files[0];
+  envios[chave] = null; atualizarBotoes();
+  if (aoPronto) aoPronto(null);
+  if (!arquivo) { alvo.textContent = ""; return; }
+  alvo.textContent = "Enviando…";
+  try {
+    const r = await api(`/api/upload?nome=${encodeURIComponent(arquivo.name)}`, { method: "POST", body: arquivo, bruto: true, headers: { "Content-Type": "application/octet-stream" } });
+    envios[chave] = r.id;
+    alvo.textContent = `Pronta: ${r.nome}`;
+    if (aoPronto) aoPronto(r);
+  } catch (e) { alvo.textContent = e.message; }
+  atualizarBotoes();
+}
+function limparEnvios(...chaves) {
+  const ids = { planilha: ["p-arquivo", "p-estado"], contratos: ["d-contratos", "d-contratos-estado"], parceiros: ["d-parceiros", "d-parceiros-estado"], cadastro: ["d-cadastro", "d-cadastro-estado"], controle: ["d-controle", "d-controle-estado"] };
+  for (const c of chaves) { envios[c] = null; $(ids[c][0]).value = ""; $(ids[c][1]).textContent = ""; }
+  if (chaves.includes("planilha")) $("p-opcoes").hidden = true;
+  atualizarBotoes();
+}
+
+$("p-arquivo").addEventListener("change", (ev) => enviarPlanilha(ev.target, "planilha", "p-estado", (r) => {
+  $("p-opcoes").hidden = !r;
+  if (!r) return;
+  const sel = $("p-coluna");
+  sel.replaceChildren(...r.colunas.map((c) => el("option", { value: c }, c)));
+  const palpite = r.colunas.find((c) => /inscri/i.test(c));
+  if (palpite) sel.value = palpite;
+}));
+$("d-contratos").addEventListener("change", (ev) => enviarPlanilha(ev.target, "contratos", "d-contratos-estado"));
+$("d-parceiros").addEventListener("change", (ev) => enviarPlanilha(ev.target, "parceiros", "d-parceiros-estado"));
+$("d-cadastro").addEventListener("change", (ev) => enviarPlanilha(ev.target, "cadastro", "d-cadastro-estado"));
+$("d-controle").addEventListener("change", (ev) => enviarPlanilha(ev.target, "controle", "d-controle-estado"));
+for (const r of document.querySelectorAll("input[name=p-modo]")) {
+  r.addEventListener("change", () => { $("p-docs").hidden = document.querySelector("input[name=p-modo]:checked").value !== "documentos"; });
+}
+
+$("b-verificar").addEventListener("click", () => {
+  const v = $("limite").value.trim();
+  acao("/api/verificar", v ? { limite: Number(v) } : {});
+});
+$("b-gerar").addEventListener("click", async () => {
+  const imp = estado.importacao;
+  let aceitar = false;
+  if (imp && imp.dias > estado.limite_dias_dados_antigos) {
+    aceitar = await confirmar("Gerar com contratos antigos?", `Os contratos foram importados há ${imp.dias} dias. Se algum cliente mudou desde então, o requerimento sairá com dados desatualizados.`);
+    if (!aceitar) return;
+  }
+  acao("/api/gerar", { aceitar_dados_antigos: aceitar });
+});
+$("b-entrega").addEventListener("click", async () => {
+  const remessa = Number($("r-remessa").value), dia = $("r-data").value;
+  if (!dia) { mostrarErro("Informe a data da entrega."); return; }
+  const r = await acao("/api/enviado", { remessa, data: dia, exceto: $("r-exceto").value });
+  if (r) {
+    $("r-exceto").value = "";
+    if (r.avisos.length) mostrarErro(r.avisos.join(" "), "aviso");
+    else mostrarErro(`${plural(r.enviados, "lote registrado", "lotes registrados")} como entregues.`, "ok");
+  }
+});
+$("b-info").addEventListener("click", () => acao("/api/imovel", { inscricao: $("i-inscricao").value }));
+$("b-docs").addEventListener("click", () => {
+  const docs = documentosEscolhidos("i-docs");
+  if (!docs.length) { mostrarErro("Escolha ao menos um documento."); return; }
+  acao("/api/documentos", { inscricao: $("i-inscricao").value, documentos: docs });
+});
+$("i-inscricao").addEventListener("keydown", (ev) => { if (ev.key === "Enter" && !$("b-info").disabled) $("b-info").click(); });
+$("b-planilha").addEventListener("click", async () => {
+  const docs = document.querySelector("input[name=p-modo]:checked").value === "documentos" ? documentosEscolhidos("p-docs") : [];
+  if (document.querySelector("input[name=p-modo]:checked").value === "documentos" && !docs.length) { mostrarErro("Escolha ao menos um documento."); return; }
+  const r = await acao("/api/planilha", { upload: envios.planilha, coluna: $("p-coluna").value, documentos: docs });
+  if (r) limparEnvios("planilha");
+});
+$("b-importar").addEventListener("click", async () => {
+  const r = await acao("/api/importar", { upload: envios.contratos, parceiros: envios.parceiros });
+  if (r) limparEnvios("contratos", "parceiros");
+});
+$("b-migrar").addEventListener("click", async () => {
+  const ok = await confirmar("Fazer a carga inicial?", "Isso cria a base a partir das duas planilhas. Só deve ser feito uma vez.");
+  if (!ok) return;
+  const r = await acao("/api/migrar", { cadastro: envios.cadastro, controle: envios.controle, empreendimento: $("d-empreendimento").value });
+  if (r) limparEnvios("cadastro", "controle");
+});
+for (const id of ["abrir-pasta", "abrir-pasta-2"]) $(id).addEventListener("click", () => acao("/api/abrir-pasta"));
+$("t-fechar").addEventListener("click", () => {
+  const t = estado.tarefa;
+  dispensada = JSON.stringify([t.nome, t.situacao, t.feitos, t.total, t.mensagens.length, t.erro]);
+  $("tarefa").hidden = true;
+});
+$("atualizar").addEventListener("click", atualizar);
+$("busca").addEventListener("input", () => estado && desenharTabela());
+$("r-remessa").addEventListener("change", atualizarBotoes);
+window.addEventListener("hashchange", () => irPara(location.hash.slice(1)));
+document.addEventListener("click", (ev) => {
+  const a = ev.target.closest("a[href^='#']");
+  if (a) { ev.preventDefault(); irPara(a.getAttribute("href").slice(1)); }
+});
+document.addEventListener("visibilitychange", () => { if (!document.hidden) atualizar(); });
+$("r-data").valueAsDate = new Date();
+irPara(location.hash.slice(1));
+atualizar();
+</script>
+</body>
+</html>

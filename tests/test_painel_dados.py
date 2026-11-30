@@ -3,9 +3,9 @@ from datetime import date, datetime
 
 import pytest
 
+from pref_scraper.painel.dados import montar_estado
 from pref_scraper.titularidade.base import Base, ContratoLinha, LoteCadastro, ParceiroLinha
 from pref_scraper.titularidade.configuracao import Empresa
-from pref_scraper.titularidade.painel.dados import montar_estado
 from pref_scraper.titularidade.servico import Servico
 
 EMP = "Loteamento Teste"

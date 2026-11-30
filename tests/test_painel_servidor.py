@@ -2,13 +2,18 @@ import http.client
 import json
 import threading
 from datetime import date, datetime
+from pathlib import Path
+from urllib.parse import quote
 
+import openpyxl
 import pytest
+from test_cli_titularidade import EMP as EMP_CLI
+from test_cli_titularidade import xlsx_cadastro, xlsx_contratos, xlsx_controle
 
-from pref_scraper.models import InformacoesImovel
+from pref_scraper.models import DadosImovel, InformacoesImovel
+from pref_scraper.painel.servidor import Painel, criar_servidor
 from pref_scraper.titularidade.base import Base, ContratoLinha, LoteCadastro, ParceiroLinha
 from pref_scraper.titularidade.configuracao import Empresa
-from pref_scraper.titularidade.painel.servidor import Painel, criar_servidor
 
 EMP = "Loteamento Teste"
 EMPRESA = Empresa(
@@ -19,9 +24,21 @@ TOKEN = "token-de-teste"
 
 
 class PortalFalso:
-    def __init__(self, falhas=()):
+    def __init__(self, falhas=(), pasta=None):
         self.falhas = set(falhas)
         self.consultadas = []
+        self.pasta = pasta
+        self.dados = DadosImovel("Centro", "3", "8", "Rua Um", "10", "", "EMPRESA EXEMPLO LTDA", "")
+
+    def buscar_imovel(self, inscricao):
+        if inscricao in self.falhas:
+            raise RuntimeError("imóvel não localizado")
+        return self.dados
+
+    def gerar(self, documento):
+        arquivo = Path(self.pasta) / f"Centro_3_8 - {documento.nome}.pdf"
+        arquivo.write_bytes(b"%PDF-1.4 falso")
+        return arquivo
 
     def __enter__(self):
         return self
@@ -52,7 +69,7 @@ def ambiente(tmp_path):
     falhas = set()
 
     def fabrica(visivel, pasta):
-        portal = PortalFalso(falhas)
+        portal = PortalFalso(falhas, pasta)
         portais.append(portal)
         return portal
 
@@ -63,6 +80,7 @@ def ambiente(tmp_path):
     yield painel, servidor, portais, falhas
     servidor.shutdown()
     servidor.server_close()
+    painel.fechar()
 
 
 def chamar(servidor, metodo, caminho, corpo=None, token=TOKEN, host=None, cabecalhos=None, via="header"):
@@ -82,6 +100,31 @@ def chamar(servidor, metodo, caminho, corpo=None, token=TOKEN, host=None, cabeca
     bruto = r.read()
     con.close()
     return r, bruto
+
+
+def enviar(servidor, nome, conteudo, token=TOKEN):
+    porta = servidor.server_address[1]
+    con = http.client.HTTPConnection("127.0.0.1", porta, timeout=10)
+    cabecalhos = {"Host": f"127.0.0.1:{porta}", "X-Token": token, "Content-Type": "application/octet-stream"}
+    con.request("POST", "/api/upload?nome=" + quote(nome), body=conteudo, headers=cabecalhos)
+    r = con.getresponse()
+    bruto = r.read()
+    con.close()
+    return r, bruto
+
+
+def xlsx_bytes(tmp_path, colunas=("Inscrição", "Dono"), linhas=(("0001", "Ana"), ("0002", "Beto"))):
+    wb = openpyxl.Workbook()
+    wb.active.append(list(colunas))
+    for linha in linhas:
+        wb.active.append(list(linha))
+    caminho = tmp_path / "enviar.xlsx"
+    wb.save(caminho)
+    return caminho.read_bytes()
+
+
+def arquivo_bytes(caminho):
+    return Path(caminho).read_bytes()
 
 
 def json_de(bruto):
@@ -281,3 +324,456 @@ def test_pagina_tem_politica_de_seguranca_e_nao_chama_servicos_externos(ambiente
     assert "default-src 'self'" in csp and "img-src data:" in csp
     texto = corpo.decode("utf-8")
     assert "http://" not in texto and "https://" not in texto  # nada de CDN, fonte ou script externo
+
+
+# --- consulta de imóvel e documentos -------------------------------------------------------------------
+
+
+def test_estado_lista_os_documentos_e_a_pasta_de_saida(ambiente):
+    estado = estado_de(ambiente[1])
+    assert [d["flag"] for d in estado["documentos"]][:2] == ["extrato", "certidao-negativa"]
+    assert estado["saida"] == str(ambiente[0].pasta_saida)
+    assert estado["empresa_configurada"] is True
+
+
+def test_imovel_consulta_em_segundo_plano(ambiente):
+    painel, servidor, portais, _ = ambiente
+    r, _ = chamar(servidor, "POST", "/api/imovel", {"inscricao": " 0001000000000011 "})
+    assert r.status == 202
+    painel.tarefas.aguardar(10)
+    resultado = estado_de(servidor)["tarefa"]["resultado"]
+    assert resultado["inscricao"] == "0001000000000011" and resultado["endereco"] == "Rua Um, 10 - Centro"
+    assert resultado["existe_debito"] is False
+
+
+def test_imovel_sem_inscricao_e_422(ambiente):
+    r, corpo = chamar(ambiente[1], "POST", "/api/imovel", {"inscricao": "  "})
+    assert r.status == 422 and "inscrição" in json_de(corpo)["erro"].lower()
+
+
+def test_documentos_gravam_na_pasta_de_saida_e_podem_ser_baixados(ambiente):
+    painel, servidor, _, _ = ambiente
+    pedido = {"inscricao": "0001", "documentos": ["extrato", "valor-venal"]}
+    r, _ = chamar(servidor, "POST", "/api/documentos", pedido)
+    assert r.status == 202
+    painel.tarefas.aguardar(10)
+    itens = estado_de(servidor)["tarefa"]["resultado"]["itens"]
+    assert [i["estado"] for i in itens] == ["ok", "ok"]
+    rel = itens[0]["arquivo"]
+    assert rel.startswith("documentos/") and (painel.pasta_saida / rel).is_file()
+    r, pdf = chamar(servidor, "GET", f"/api/arquivo?p={quote(rel)}", via="query")
+    assert r.status == 200 and pdf.startswith(b"%PDF") and r.getheader("Content-Type") == "application/pdf"
+
+
+def test_documentos_todos_e_nenhum(ambiente):
+    painel, servidor, _, _ = ambiente
+    r, corpo = chamar(servidor, "POST", "/api/documentos", {"inscricao": "0001", "documentos": []})
+    assert r.status == 422 and "documento" in json_de(corpo)["erro"].lower()
+    r, _ = chamar(servidor, "POST", "/api/documentos", {"inscricao": "0001", "documentos": "todos"})
+    assert r.status == 202
+    painel.tarefas.aguardar(10)
+    assert len(estado_de(servidor)["tarefa"]["resultado"]["itens"]) == 6
+
+
+def test_documento_desconhecido_e_422(ambiente):
+    r, corpo = chamar(ambiente[1], "POST", "/api/documentos", {"inscricao": "1", "documentos": ["xyz"]})
+    assert r.status == 422 and "xyz" in json_de(corpo)["erro"]
+
+
+def test_arquivo_fora_da_pasta_de_saida_e_404(ambiente):
+    painel, servidor, _, _ = ambiente
+    (painel.pasta_saida.parent / "segredo.pdf").write_bytes(b"%PDF segredo")
+    for ruim in ("../segredo.pdf", "..%2Fsegredo.pdf", "documentos/../../segredo.pdf", "/etc/passwd", "t.db"):
+        r, _ = chamar(servidor, "GET", f"/api/arquivo?p={ruim}", via="query")
+        assert r.status == 404, ruim
+
+
+def test_arquivo_so_serve_pdf_e_csv(ambiente):
+    painel, servidor, _, _ = ambiente
+    (painel.pasta_saida / "x.db").write_bytes(b"sqlite")
+    r, _ = chamar(servidor, "GET", "/api/arquivo?p=x.db", via="query")
+    assert r.status == 404
+
+
+def test_abrir_pasta_pede_ao_sistema_para_abrir_a_pasta_de_saida(ambiente, monkeypatch):
+    painel, servidor, _, _ = ambiente
+    abertas = []
+    monkeypatch.setattr("pref_scraper.painel.servidor.abrir_no_sistema", abertas.append)
+    r, _ = chamar(servidor, "POST", "/api/abrir-pasta", {})
+    assert r.status == 200 and abertas == [painel.pasta_saida]
+
+
+# --- planilhas ------------------------------------------------------------------------------------------
+
+
+def test_upload_devolve_id_nome_e_colunas(ambiente, tmp_path):
+    r, corpo = enviar(ambiente[1], "meus imóveis.xlsx", xlsx_bytes(tmp_path))
+    dados = json_de(corpo)
+    assert r.status == 200 and dados["nome"] == "meus imóveis.xlsx"
+    assert dados["colunas"] == ["Inscrição", "Dono"]
+
+
+def test_upload_recusa_outro_formato_e_arquivo_quebrado(ambiente):
+    r, corpo = enviar(ambiente[1], "dados.csv", b"a;b")
+    assert r.status == 422 and "xlsx" in json_de(corpo)["erro"]
+    r, corpo = enviar(ambiente[1], "quebrada.xlsx", b"nao e excel")
+    assert r.status == 422 and "planilha" in json_de(corpo)["erro"].lower()
+
+
+def test_upload_sem_token_e_proibido(ambiente, tmp_path):
+    r, _ = enviar(ambiente[1], "a.xlsx", xlsx_bytes(tmp_path), token="errado")
+    assert r.status == 403
+
+
+def test_upload_grande_demais_e_413(ambiente, tmp_path):
+    ambiente[0].envios.limite = 10
+    r, corpo = enviar(ambiente[1], "a.xlsx", xlsx_bytes(tmp_path))
+    assert r.status == 413 and "grande" in json_de(corpo)["erro"]
+
+
+def preparar_envio(ambiente, tmp_path, **opcoes):
+    r, corpo = enviar(ambiente[1], "p.xlsx", xlsx_bytes(tmp_path, **opcoes))
+    return json_de(corpo)["id"]
+
+
+def test_planilha_consulta_e_grava_resultados_csv(ambiente, tmp_path):
+    painel, servidor, _, _ = ambiente
+    id_ = preparar_envio(ambiente, tmp_path)
+    r, _ = chamar(servidor, "POST", "/api/planilha", {"upload": id_, "coluna": "inscrição", "documentos": []})
+    assert r.status == 202
+    painel.tarefas.aguardar(10)
+    t = estado_de(servidor)["tarefa"]
+    assert (t["feitos"], t["total"]) == (2, 2) and t["resultado"]["ok"] == 2
+    csv = painel.pasta_saida / t["resultado"]["csv"]
+    assert csv.name == "resultados.csv" and "0001" in csv.read_text(encoding="utf-8-sig")
+    r, corpo = chamar(servidor, "GET", f"/api/arquivo?p={quote(t['resultado']['csv'])}", via="query")
+    assert r.status == 200 and "attachment" in r.getheader("Content-Disposition")
+
+
+def test_planilha_com_coluna_inexistente_e_422_sem_iniciar_tarefa(ambiente, tmp_path):
+    painel, servidor, _, _ = ambiente
+    id_ = preparar_envio(ambiente, tmp_path)
+    r, corpo = chamar(servidor, "POST", "/api/planilha", {"upload": id_, "coluna": "Lote", "documentos": []})
+    assert r.status == 422 and "Inscrição" in json_de(corpo)["erro"]
+    assert estado_de(servidor)["tarefa"]["situacao"] == "ocioso"
+
+
+def test_planilha_com_documentos_baixa_para_cada_inscricao(ambiente, tmp_path):
+    painel, servidor, _, _ = ambiente
+    id_ = preparar_envio(ambiente, tmp_path)
+    pedido = {"upload": id_, "coluna": "Inscrição", "documentos": ["extrato"]}
+    r, _ = chamar(servidor, "POST", "/api/planilha", pedido)
+    assert r.status == 202
+    painel.tarefas.aguardar(10)
+    resultado = estado_de(servidor)["tarefa"]["resultado"]
+    assert [i["inscricao"] for i in resultado["itens"]] == ["0001", "0002"]
+    assert all(i["estado"] == "ok" for i in resultado["itens"])
+
+
+def test_planilha_apaga_o_upload_ao_terminar(ambiente, tmp_path):
+    painel, servidor, _, _ = ambiente
+    id_ = preparar_envio(ambiente, tmp_path)
+    chamar(servidor, "POST", "/api/planilha", {"upload": id_, "coluna": "Inscrição", "documentos": []})
+    painel.tarefas.aguardar(10)
+    assert not list(painel.envios.pasta.glob("*.xlsx"))
+
+
+def test_upload_desconhecido_e_422(ambiente):
+    r, corpo = chamar(ambiente[1], "POST", "/api/planilha", {"upload": "0" * 16, "coluna": "x", "documentos": []})
+    assert r.status == 422 and "não enviada" in json_de(corpo)["erro"]
+
+
+# --- migrar e importar -----------------------------------------------------------------------------------
+
+
+def enviar_arquivo(ambiente, nome, escrever, tmp_path):
+    caminho = tmp_path / nome
+    escrever(caminho)
+    r, corpo = enviar(ambiente[1], nome, caminho.read_bytes())
+    return json_de(corpo)["id"]
+
+
+def test_migrar_e_importar_pela_tela(tmp_path):
+    caminho = tmp_path / "novo" / "t.db"
+    portais = []
+    painel = Painel(caminho, EMPRESA, lambda v, p: portais.append(1), tmp_path / "remessas", TOKEN)
+    servidor = criar_servidor(painel, 0)
+    threading.Thread(target=servidor.serve_forever, daemon=True).start()
+    try:
+        amb = (painel, servidor)
+        assert estado_de(servidor)["total"] == 0 and not caminho.exists()  # só olhar não cria a base
+        cad = enviar_arquivo(amb, "cad.xlsx", xlsx_cadastro, tmp_path)
+        ctl = enviar_arquivo(amb, "ctl.xlsx", xlsx_controle, tmp_path)
+        r, _ = chamar(servidor, "POST", "/api/migrar", {"cadastro": cad, "controle": ctl, "empreendimento": EMP_CLI})
+        assert r.status == 202
+        painel.tarefas.aguardar(10)
+        assert estado_de(servidor)["tarefa"]["resultado"]["lotes"] == 2
+
+        contratos = enviar_arquivo(amb, "dados.xlsx", xlsx_contratos, tmp_path)
+        r, _ = chamar(servidor, "POST", "/api/importar", {"upload": contratos})
+        assert r.status == 202
+        painel.tarefas.aguardar(10)
+        resultado = estado_de(servidor)["tarefa"]["resultado"]
+        assert resultado["contratos"] == 1 and resultado["parceiros"] == 1
+        assert any(d["tipo"] == "sem cliente" and d["lote"] == "A02" for d in resultado["divergencias"])
+        assert estado_de(servidor)["importacao"]["arquivo"] == "dados.xlsx"
+        assert not list(painel.envios.pasta.glob("*.xlsx"))
+    finally:
+        servidor.shutdown()
+        servidor.server_close()
+        painel.fechar()
+
+
+def test_importar_com_base_vazia_mostra_o_que_fazer(ambiente, tmp_path):
+    painel, servidor, _, _ = ambiente
+    # base do fixture já tem lotes; esvazia para simular quem nunca migrou
+    pasta = tmp_path / "vazia"
+    painel.caminho_base = pasta / "t.db"
+    contratos = enviar_arquivo(ambiente, "dados.xlsx", xlsx_contratos, tmp_path)
+    chamar(servidor, "POST", "/api/importar", {"upload": contratos})
+    painel.tarefas.aguardar(10)
+    t = estado_de(servidor)["tarefa"]
+    assert t["situacao"] == "erro" and "migrar" in t["erro"]
+
+
+def test_sem_dados_da_empresa_gerar_explica_onde_criar(tmp_path):
+    painel = Painel(tmp_path / "t.db", None, lambda v, p: None, tmp_path / "r", TOKEN, config_erro="sem toml")
+    servidor = criar_servidor(painel, 0)
+    threading.Thread(target=servidor.serve_forever, daemon=True).start()
+    try:
+        estado = estado_de(servidor)
+        assert estado["empresa_configurada"] is False and estado["config_erro"] == "sem toml"
+        r, corpo = chamar(servidor, "POST", "/api/gerar", {})
+        assert r.status == 422 and "titularidade.toml" in json_de(corpo)["erro"]
+    finally:
+        servidor.shutdown()
+        servidor.server_close()
+        painel.fechar()
+
+
+# --- consulta de imóvel e documentos -------------------------------------------------------------------
+
+
+def test_estado_lista_os_documentos_e_a_pasta_de_saida(ambiente):
+    estado = estado_de(ambiente[1])
+    assert [d["flag"] for d in estado["documentos"]][:2] == ["extrato", "certidao-negativa"]
+    assert estado["saida"] == str(ambiente[0].pasta_saida)
+    assert estado["empresa_configurada"] is True
+
+
+def test_imovel_consulta_em_segundo_plano(ambiente):
+    painel, servidor, portais, _ = ambiente
+    r, _ = chamar(servidor, "POST", "/api/imovel", {"inscricao": " 0001000000000011 "})
+    assert r.status == 202
+    painel.tarefas.aguardar(10)
+    resultado = estado_de(servidor)["tarefa"]["resultado"]
+    assert resultado["inscricao"] == "0001000000000011" and resultado["endereco"] == "Rua Um, 10 - Centro"
+    assert resultado["existe_debito"] is False
+
+
+def test_imovel_sem_inscricao_e_422(ambiente):
+    r, corpo = chamar(ambiente[1], "POST", "/api/imovel", {"inscricao": "  "})
+    assert r.status == 422 and "inscrição" in json_de(corpo)["erro"].lower()
+
+
+def test_documentos_gravam_na_pasta_de_saida_e_podem_ser_baixados(ambiente):
+    painel, servidor, _, _ = ambiente
+    pedido = {"inscricao": "0001", "documentos": ["extrato", "valor-venal"]}
+    r, _ = chamar(servidor, "POST", "/api/documentos", pedido)
+    assert r.status == 202
+    painel.tarefas.aguardar(10)
+    itens = estado_de(servidor)["tarefa"]["resultado"]["itens"]
+    assert [i["estado"] for i in itens] == ["ok", "ok"]
+    rel = itens[0]["arquivo"]
+    assert rel.startswith("documentos/") and (painel.pasta_saida / rel).is_file()
+    r, pdf = chamar(servidor, "GET", f"/api/arquivo?p={quote(rel)}", via="query")
+    assert r.status == 200 and pdf.startswith(b"%PDF") and r.getheader("Content-Type") == "application/pdf"
+
+
+def test_documentos_nenhum_e_todos(ambiente):
+    painel, servidor, _, _ = ambiente
+    r, corpo = chamar(servidor, "POST", "/api/documentos", {"inscricao": "0001", "documentos": []})
+    assert r.status == 422 and "documento" in json_de(corpo)["erro"].lower()
+    r, _ = chamar(servidor, "POST", "/api/documentos", {"inscricao": "0001", "documentos": "todos"})
+    assert r.status == 202
+    painel.tarefas.aguardar(10)
+    assert len(estado_de(servidor)["tarefa"]["resultado"]["itens"]) == 6
+
+
+def test_documento_desconhecido_e_422(ambiente):
+    r, corpo = chamar(ambiente[1], "POST", "/api/documentos", {"inscricao": "1", "documentos": ["xyz"]})
+    assert r.status == 422 and "xyz" in json_de(corpo)["erro"]
+
+
+def test_arquivo_fora_da_pasta_de_saida_e_404(ambiente):
+    painel, servidor, _, _ = ambiente
+    (painel.pasta_saida.parent / "segredo.pdf").write_bytes(b"%PDF segredo")
+    for ruim in ("../segredo.pdf", "..%2Fsegredo.pdf", "documentos/../../segredo.pdf", "/etc/passwd", "t.db"):
+        r, _ = chamar(servidor, "GET", f"/api/arquivo?p={ruim}", via="query")
+        assert r.status == 404, ruim
+
+
+def test_arquivo_so_serve_pdf_e_csv(ambiente):
+    painel, servidor, _, _ = ambiente
+    (painel.pasta_saida / "x.db").write_bytes(b"sqlite")
+    r, _ = chamar(servidor, "GET", "/api/arquivo?p=x.db", via="query")
+    assert r.status == 404
+
+
+def test_abrir_pasta_pede_ao_sistema_para_abrir_a_pasta_de_saida(ambiente, monkeypatch):
+    painel, servidor, _, _ = ambiente
+    abertas = []
+    monkeypatch.setattr("pref_scraper.painel.servidor.abrir_no_sistema", abertas.append)
+    r, _ = chamar(servidor, "POST", "/api/abrir-pasta", {})
+    assert r.status == 200 and abertas == [painel.pasta_saida]
+
+
+# --- planilhas ------------------------------------------------------------------------------------------
+
+
+def test_upload_devolve_id_nome_e_colunas(ambiente, tmp_path):
+    r, corpo = enviar(ambiente[1], "meus imóveis.xlsx", xlsx_bytes(tmp_path))
+    dados = json_de(corpo)
+    assert r.status == 200 and dados["nome"] == "meus imóveis.xlsx" and dados["colunas"] == ["Inscrição", "Dono"]
+
+
+def test_upload_recusa_outro_formato_e_arquivo_quebrado(ambiente):
+    r, corpo = enviar(ambiente[1], "dados.csv", b"a;b")
+    assert r.status == 422 and "xlsx" in json_de(corpo)["erro"]
+    r, corpo = enviar(ambiente[1], "quebrada.xlsx", b"nao e excel")
+    assert r.status == 422 and "planilha" in json_de(corpo)["erro"].lower()
+
+
+def test_upload_sem_token_e_proibido(ambiente, tmp_path):
+    r, _ = enviar(ambiente[1], "a.xlsx", xlsx_bytes(tmp_path), token="errado")
+    assert r.status == 403
+
+
+def test_upload_grande_demais_e_413(ambiente, tmp_path):
+    ambiente[0].envios.limite = 10
+    r, corpo = enviar(ambiente[1], "a.xlsx", xlsx_bytes(tmp_path))
+    assert r.status == 413 and "grande" in json_de(corpo)["erro"]
+
+
+def preparar_envio(ambiente, tmp_path):
+    r, corpo = enviar(ambiente[1], "p.xlsx", xlsx_bytes(tmp_path))
+    return json_de(corpo)["id"]
+
+
+def test_planilha_consulta_e_grava_resultados_csv(ambiente, tmp_path):
+    painel, servidor, _, _ = ambiente
+    id_ = preparar_envio(ambiente, tmp_path)
+    r, _ = chamar(servidor, "POST", "/api/planilha", {"upload": id_, "coluna": "inscrição", "documentos": []})
+    assert r.status == 202
+    painel.tarefas.aguardar(10)
+    t = estado_de(servidor)["tarefa"]
+    assert (t["feitos"], t["total"]) == (2, 2) and t["resultado"]["ok"] == 2
+    csv = painel.pasta_saida / t["resultado"]["csv"]
+    assert csv.name == "resultados.csv" and "0001" in csv.read_text(encoding="utf-8-sig")
+    r, corpo = chamar(servidor, "GET", f"/api/arquivo?p={quote(t['resultado']['csv'])}", via="query")
+    assert r.status == 200 and "attachment" in r.getheader("Content-Disposition")
+
+
+def test_planilha_com_coluna_inexistente_e_422_sem_iniciar_tarefa(ambiente, tmp_path):
+    painel, servidor, _, _ = ambiente
+    id_ = preparar_envio(ambiente, tmp_path)
+    r, corpo = chamar(servidor, "POST", "/api/planilha", {"upload": id_, "coluna": "Lote", "documentos": []})
+    assert r.status == 422 and "Inscrição" in json_de(corpo)["erro"]
+    assert estado_de(servidor)["tarefa"]["situacao"] == "ocioso"
+
+
+def test_planilha_com_documentos_baixa_para_cada_inscricao(ambiente, tmp_path):
+    painel, servidor, _, _ = ambiente
+    id_ = preparar_envio(ambiente, tmp_path)
+    pedido = {"upload": id_, "coluna": "Inscrição", "documentos": ["extrato"]}
+    r, _ = chamar(servidor, "POST", "/api/planilha", pedido)
+    assert r.status == 202
+    painel.tarefas.aguardar(10)
+    resultado = estado_de(servidor)["tarefa"]["resultado"]
+    assert [i["inscricao"] for i in resultado["itens"]] == ["0001", "0002"]
+    assert all(i["estado"] == "ok" for i in resultado["itens"])
+
+
+def test_planilha_apaga_o_upload_ao_terminar(ambiente, tmp_path):
+    painel, servidor, _, _ = ambiente
+    id_ = preparar_envio(ambiente, tmp_path)
+    chamar(servidor, "POST", "/api/planilha", {"upload": id_, "coluna": "Inscrição", "documentos": []})
+    painel.tarefas.aguardar(10)
+    assert not list(painel.envios.pasta.glob("*.xlsx"))
+
+
+def test_upload_desconhecido_e_422(ambiente):
+    pedido = {"upload": "0" * 16, "coluna": "x", "documentos": []}
+    r, corpo = chamar(ambiente[1], "POST", "/api/planilha", pedido)
+    assert r.status == 422 and "não enviada" in json_de(corpo)["erro"]
+
+
+# --- migrar e importar -----------------------------------------------------------------------------------
+
+
+def enviar_arquivo(servidor, nome, escrever, tmp_path):
+    caminho = tmp_path / nome
+    escrever(caminho)
+    r, corpo = enviar(servidor, nome, caminho.read_bytes())
+    return json_de(corpo)["id"]
+
+
+def test_migrar_e_importar_pela_tela(tmp_path):
+    caminho = tmp_path / "novo" / "t.db"
+    painel = Painel(caminho, EMPRESA, lambda v, p: None, tmp_path / "remessas", TOKEN)
+    servidor = criar_servidor(painel, 0)
+    threading.Thread(target=servidor.serve_forever, daemon=True).start()
+    try:
+        assert estado_de(servidor)["total"] == 0 and not caminho.exists()  # só olhar não cria a base
+        cad = enviar_arquivo(servidor, "cad.xlsx", xlsx_cadastro, tmp_path)
+        ctl = enviar_arquivo(servidor, "ctl.xlsx", xlsx_controle, tmp_path)
+        pedido = {"cadastro": cad, "controle": ctl, "empreendimento": EMP_CLI}
+        r, _ = chamar(servidor, "POST", "/api/migrar", pedido)
+        assert r.status == 202
+        painel.tarefas.aguardar(10)
+        assert estado_de(servidor)["tarefa"]["resultado"]["lotes"] == 2
+
+        contratos = enviar_arquivo(servidor, "dados.xlsx", xlsx_contratos, tmp_path)
+        r, _ = chamar(servidor, "POST", "/api/importar", {"upload": contratos})
+        assert r.status == 202
+        painel.tarefas.aguardar(10)
+        resultado = estado_de(servidor)["tarefa"]["resultado"]
+        assert resultado["contratos"] == 1 and resultado["parceiros"] == 1
+        assert any(d["tipo"] == "sem cliente" and d["lote"] == "A02" for d in resultado["divergencias"])
+        assert estado_de(servidor)["importacao"]["arquivo"] == "dados.xlsx"
+        assert not list(painel.envios.pasta.glob("*.xlsx"))
+    finally:
+        servidor.shutdown()
+        servidor.server_close()
+        painel.fechar()
+
+
+def test_importar_com_base_vazia_mostra_o_que_fazer(tmp_path):
+    painel = Painel(tmp_path / "vazia" / "t.db", EMPRESA, lambda v, p: None, tmp_path / "r", TOKEN)
+    servidor = criar_servidor(painel, 0)
+    threading.Thread(target=servidor.serve_forever, daemon=True).start()
+    try:
+        contratos = enviar_arquivo(servidor, "dados.xlsx", xlsx_contratos, tmp_path)
+        chamar(servidor, "POST", "/api/importar", {"upload": contratos})
+        painel.tarefas.aguardar(10)
+        t = estado_de(servidor)["tarefa"]
+        assert t["situacao"] == "erro" and "migrar" in t["erro"]
+    finally:
+        servidor.shutdown()
+        servidor.server_close()
+        painel.fechar()
+
+
+def test_sem_dados_da_empresa_gerar_explica_onde_criar(tmp_path):
+    painel = Painel(tmp_path / "t.db", None, lambda v, p: None, tmp_path / "r", TOKEN, config_erro="sem toml")
+    servidor = criar_servidor(painel, 0)
+    threading.Thread(target=servidor.serve_forever, daemon=True).start()
+    try:
+        estado = estado_de(servidor)
+        assert estado["empresa_configurada"] is False and estado["config_erro"] == "sem toml"
+        r, corpo = chamar(servidor, "POST", "/api/gerar", {})
+        assert r.status == 422 and "titularidade.toml" in json_de(corpo)["erro"]
+    finally:
+        servidor.shutdown()
+        servidor.server_close()
+        painel.fechar()

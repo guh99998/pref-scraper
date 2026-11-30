@@ -12,6 +12,8 @@ from pref_scraper.titularidade.base import Base, LoteCadastro
 from pref_scraper.titularidade.importacao import Divergencia, texto_celula
 from pref_scraper.titularidade.lotes import completar_inscricao
 
+EMPREENDIMENTO_PADRAO = "Jardim dos Lagos"
+
 
 @dataclass
 class ResultadoMigracao:

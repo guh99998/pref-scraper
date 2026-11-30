@@ -3,6 +3,7 @@
 import re
 import unicodedata
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 import pandas as pd
@@ -224,4 +225,39 @@ def comparar(base: Base, planilha: PlanilhaContratos) -> list[Divergencia]:
     return sorted(divergencias, key=lambda d: (d.tipo, d.lote))
 
 
-__all__ = ["Divergencia", "PlanilhaContratos", "comparar", "ler_planilha", "montar_endereco"]
+@dataclass(frozen=True)
+class ResultadoImportacao:
+    contratos: int
+    parceiros: int
+    ignorados: int
+    divergencias: list[Divergencia]
+    backup: Path
+
+
+def importar_contratos(
+    base: Base, arquivo, parceiros, nome_exibido: str, agora: datetime
+) -> ResultadoImportacao:
+    """Lê a planilha, confere com a base, guarda um backup e troca contratos e parceiros.
+
+    Não mexe em envios nem em consultas ao portal. Levanta PlanilhaError (mensagem pronta) sem gravar nada.
+    """
+    planilha = ler_planilha(arquivo, parceiros)
+    if not base.lotes():
+        raise PlanilhaError("A base está vazia. Faça a carga inicial (migrar) antes de importar.")
+    divergencias = comparar(base, planilha)
+    backup = base.backup(agora)
+    base.substituir_contratos(planilha.parceiros, planilha.contratos, nome_exibido, agora)
+    return ResultadoImportacao(
+        len(planilha.contratos), len(planilha.parceiros), planilha.ignorados, divergencias, backup
+    )
+
+
+__all__ = [
+    "Divergencia",
+    "PlanilhaContratos",
+    "ResultadoImportacao",
+    "comparar",
+    "importar_contratos",
+    "ler_planilha",
+    "montar_endereco",
+]

@@ -1,6 +1,6 @@
 import threading
 
-from pref_scraper.titularidade.painel.tarefas import Tarefas
+from pref_scraper.painel.tarefas import Tarefas
 
 
 def test_comeca_ocioso():

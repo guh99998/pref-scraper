@@ -469,6 +469,19 @@ def test_painel_com_porta_ocupada_e_uso_incorreto(tmp_path, base_arg, config_arg
     assert r.exit_code == 2 and "--porta" in r.output
 
 
-def test_painel_sem_configuracao_e_uso_incorreto(tmp_path, base_arg, servidor_falso):
+def test_painel_sem_configuracao_abre_mesmo_assim_e_avisa(tmp_path, base_arg, servidor_falso):
     r = rodar("painel", "--sem-abrir", *base_arg, "--config", str(tmp_path / "nao.toml"))
-    assert r.exit_code == 2 and "exemplo" in r.output
+    assert r.exit_code == 0 and "requerimento" in r.output
+    painel = servidor_falso["painel"]
+    assert painel.empresa is None and "exemplo" in painel.config_erro
+
+
+def test_painel_funciona_tambem_como_comando_principal(tmp_path, base_arg, config_arg, servidor_falso):
+    r = runner.invoke(cli.app, ["--sem-banner", "painel", "--sem-abrir", *base_arg, *config_arg])
+    assert r.exit_code == 0, r.output
+    assert servidor_falso["painel"].pasta_saida.name == "pref-scraper"  # a pasta de dados padrão
+
+
+def test_painel_apaga_as_planilhas_enviadas_ao_encerrar(tmp_path, base_arg, config_arg, servidor_falso):
+    rodar("painel", "--sem-abrir", *base_arg, *config_arg)
+    assert not servidor_falso["painel"].envios.pasta.exists()
