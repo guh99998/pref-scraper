@@ -17,7 +17,9 @@ CAB_PARCEIROS = [
 ]
 
 
-def planilha(tmp_path, contratos, parceiros, cab_contratos=None, cab_parceiros=None, abas=("Sheet1", "Parceiros")):
+def planilha(
+    tmp_path, contratos, parceiros, cab_contratos=None, cab_parceiros=None, abas=("Sheet1", "Parceiros")
+):
     wb = openpyxl.Workbook()
     wb.remove(wb.active)
     ws = wb.create_sheet(abas[0])
@@ -49,7 +51,9 @@ def test_le_parceiros_e_contratos_pelos_nomes_das_colunas(tmp_path):
     )
     assert par.endereco == "Rua Um, nº 10 - Centro | CEP:37580-000 Cidade: Monte Sião/MG"
     (c,) = p.contratos
-    assert (c.numero, c.situacao, c.parceiro, c.empreendimento, c.lotes) == ("10", "Confirmado", "1", EMP, ["A01"])
+    assert (c.numero, c.situacao, c.parceiro, c.empreendimento, c.lotes) == (
+        "10", "Confirmado", "1", EMP, ["A01"],
+    )
 
 
 def test_ordem_das_colunas_nao_importa(tmp_path):
@@ -60,7 +64,8 @@ def test_ordem_das_colunas_nao_importa(tmp_path):
 
 
 def test_codigos_numericos_viram_texto_sem_ponto_zero(tmp_path):
-    p = ler_planilha(planilha(tmp_path, [[10, "Confirmado", 1, EMP, "QUADRA A LOTE 01"]], [[1, *PARCEIRO[1:]]]))
+    linhas = [[10, "Confirmado", 1, EMP, "QUADRA A LOTE 01"]]
+    p = ler_planilha(planilha(tmp_path, linhas, [[1, *PARCEIRO[1:]]]))
     assert p.contratos[0].numero == "10" and p.contratos[0].parceiro == "1"
     assert p.parceiros[0].codigo == "1"
 
@@ -80,7 +85,8 @@ def test_situacoes_ativas_sao_mantidas(tmp_path, situacao):
 
 
 def test_contrato_com_varios_lotes(tmp_path):
-    p = ler_planilha(planilha(tmp_path, [contrato(unidades="QUADRA A LOTE 01 / QUADRA B LOTE 2")], [PARCEIRO]))
+    linhas = [contrato(unidades="QUADRA A LOTE 01 / QUADRA B LOTE 2")]
+    p = ler_planilha(planilha(tmp_path, linhas, [PARCEIRO]))
     assert p.contratos[0].lotes == ["A01", "B02"] and p.contratos[0].legivel
 
 

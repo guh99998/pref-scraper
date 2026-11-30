@@ -194,9 +194,8 @@ def comparar(base: Base, planilha: PlanilhaContratos) -> list[Divergencia]:
             antes = antigos[0].cliente.nome
             depois = nomes.get(novos[0].parceiro, "")
             if normalizar_nome(antes) != normalizar_nome(depois):
-                divergencias.append(
-                    Divergencia("cliente mudou", item.lote, f"'{antes}' na importação anterior, '{depois}' agora")
-                )
+                detalhe = f"'{antes}' na importação anterior, '{depois}' agora"
+                divergencias.append(Divergencia("cliente mudou", item.lote, detalhe))
     return sorted(divergencias, key=lambda d: (d.tipo, d.lote))
 
 
