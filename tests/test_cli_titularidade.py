@@ -391,6 +391,14 @@ def test_enviado_com_data_futura_e_uso_incorreto(tmp_path, base_arg, config_arg,
     assert r.exit_code == 2 and "futura" in r.output
 
 
+def test_enviado_com_data_futura_proxima_e_aceito_com_aviso(tmp_path, base_arg, config_arg, portal):
+    preparar_apto(tmp_path, base_arg, config_arg)
+    rodar("gerar", "--pasta", str(tmp_path / "r"), *base_arg, *config_arg)
+    amanha = (datetime.now() + timedelta(days=3)).strftime("%d/%m/%Y")
+    r = rodar("enviado", "--remessa", "1", "--data", amanha, *base_arg)
+    assert r.exit_code == 0 and "futura" in r.output
+
+
 def test_gerar_duas_vezes_nao_duplica_a_remessa(tmp_path, base_arg, config_arg, portal):
     preparar_apto(tmp_path, base_arg, config_arg)
     rodar("gerar", "--pasta", str(tmp_path / "r"), *base_arg, *config_arg)

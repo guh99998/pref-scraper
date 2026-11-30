@@ -156,7 +156,7 @@ def classificar(
         if envio and envio.tipo == "retorno":
             return Classificacao(
                 Situacao.AGUARDANDO,
-                dias_desde_envio=(hoje - envio.data).days,
+                dias_desde_envio=max(0, (hoje - envio.data).days),
                 alerta_divida=consulta.divida_vencida,
             )
         if consulta.divida_vencida:
@@ -195,7 +195,7 @@ def classificar(
     if envio:
         return Classificacao(
             Situacao.AGUARDANDO,
-            dias_desde_envio=(hoje - envio.data).days,
+            dias_desde_envio=max(0, (hoje - envio.data).days),
             alerta_divida=consulta.divida_vencida,
         )
 

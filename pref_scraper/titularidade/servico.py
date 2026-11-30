@@ -3,7 +3,7 @@
 import os
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from pref_scraper.cli_comum import descrever
@@ -22,6 +22,9 @@ EMITE_REQUERIMENTO = {Situacao.APTO, Situacao.RETORNO}
 
 class DadosAntigosError(Exception):
     """Contratos importados há tempo demais (ou nunca) para gerar requerimentos."""
+
+
+DIAS_MAX_ENVIO_FUTURO = 7  # registra o envio com a data combinada (ex.: segunda), mas barra erro de digitação
 
 
 class EnvioInvalidoError(Exception):
@@ -257,8 +260,11 @@ def registrar_envio(
     if registro.entregue_em:
         raise EnvioInvalidoError(f"Remessa {remessa} já foi entregue em {registro.entregue_em:%d/%m/%Y}")
 
-    if data > (hoje or date.today()):
-        raise EnvioInvalidoError(f"Data futura: {data:%d/%m/%Y}")
+    hoje = hoje or date.today()
+    if data > hoje + timedelta(days=DIAS_MAX_ENVIO_FUTURO):
+        raise EnvioInvalidoError(
+            f"Data futura demais: {data:%d/%m/%Y} (o limite é {DIAS_MAX_ENVIO_FUTURO} dias à frente)"
+        )
     if data < registro.criada_em.date():
         raise EnvioInvalidoError(
             f"Data anterior à geração da remessa ({registro.criada_em:%d/%m/%Y}): {data:%d/%m/%Y}"
@@ -280,6 +286,8 @@ def registrar_envio(
 
     base.registrar_entrega(remessa, data, [da_remessa[c][0] for c in codigos])
     avisos = []
+    if data > hoje:
+        avisos.append(f"Envio registrado com data futura ({data:%d/%m/%Y}): confirme que será feito no dia.")
     if data != registro.criada_em.date():
         avisos.append(
             f"A remessa foi gerada em {registro.criada_em:%d/%m/%Y} e entregue em {data:%d/%m/%Y}: "
