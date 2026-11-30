@@ -57,7 +57,7 @@ class DebitosEmAbertoPage:
         coluna = len(cabecalho.find_elements(By.XPATH, "preceding-sibling::th")) + 1
         celulas = self.driver.find_elements(By.XPATH, f"{XPATH_LINHAS_DEBITOS}/td[{coluna}]")
         datas = [c.text.strip() for c in celulas if c.text.strip()]
-        if not datas:  # há débitos na tela, mas nenhum vencimento foi lido: layout mudou, nunca "sem dívida"
+        if not datas:  # débitos na tela, mas nenhum vencimento lido: nunca "sem dívida"
             raise EstadoDesconhecidoError(
                 "A tela mostra débitos, mas nenhuma data de vencimento foi lida. O portal pode ter sido alterado."
             )
