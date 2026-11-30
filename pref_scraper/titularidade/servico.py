@@ -8,9 +8,10 @@ from pathlib import Path
 
 from pref_scraper.cli_comum import descrever
 from pref_scraper.titularidade.base import Base, LoteCadastro
-from pref_scraper.titularidade.configuracao import Empresa
-from pref_scraper.titularidade.regras import Classificacao, Situacao, Titular, classificar
+from pref_scraper.titularidade.configuracao import Empresa, Vendas
+from pref_scraper.titularidade.regras import MOTIVO_A_VENDA, Classificacao, Situacao, Titular, classificar
 from pref_scraper.titularidade.requerimento_pdf import gerar_pdf, montar_dados, montar_dados_retorno
+from pref_scraper.titularidade.vendas import buscar_csv, ler_vendas, url_csv
 
 LIMITE_DIAS_DADOS_ANTIGOS = 7
 
@@ -43,6 +44,12 @@ class ResultadoGeracao:
     excluidos: list[tuple[LoteCadastro, Classificacao]] = field(default_factory=list)
     erros: list[tuple[LoteCadastro, str]] = field(default_factory=list)
     em_remessa: list[tuple[LoteCadastro, int]] = field(default_factory=list)  # já em remessa não entregue
+
+
+@dataclass
+class ResultadoVendas:
+    a_venda: int
+    com_contrato: list[str]  # lotes à venda que ainda têm contrato ativo (vão para revisão)
 
 
 @dataclass
@@ -112,7 +119,22 @@ class Servico:
             unidade_legivel=self.base.unidade_legivel(lote.empreendimento, lote.lote),
             empresa=self.empresa.titular,
             hoje=hoje,
+            a_venda=self.base.lote_a_venda(lote.empreendimento, lote.lote),
         )
+
+    def atualizar_vendas(self, vendas: Vendas, buscar: Callable[[str], str] = buscar_csv) -> ResultadoVendas:
+        """Lê a planilha de vendas e troca a lista de lotes à venda (VendasError: não grava nada)."""
+        a_venda = ler_vendas(buscar(url_csv(vendas.planilha_id, vendas.aba)))
+        self.base.substituir_vendas(vendas.empreendimento, a_venda, self._agora())
+        hoje = self._agora().date()
+        com_contrato = [
+            lote.lote
+            for lote in self.base.lotes()
+            if lote.empreendimento == vendas.empreendimento
+            and lote.lote in a_venda
+            and any(m.startswith(MOTIVO_A_VENDA) for m in self.classificar_lote(lote, hoje).motivos)
+        ]
+        return ResultadoVendas(len(a_venda), sorted(com_contrato))
 
     def dias_desde_importacao(self, hoje: date) -> int | None:
         imp = self.base.ultima_importacao()
@@ -201,6 +223,28 @@ class Servico:
         self, remessa: int, data: date, exceto: list[str] = (), hoje: date | None = None
     ) -> ResultadoEnvio:
         return registrar_envio(self.base, remessa, data, exceto, hoje or self._agora().date())
+
+
+def cancelar_remessa(base: Base, remessa: int, pasta, agora: datetime) -> Path | None:
+    """Desfaz uma remessa que ainda não foi entregue: os lotes voltam a poder entrar em outra.
+
+    O PDF não é apagado: vira `remessa-N-cancelada-<data>.pdf` (o número pode ser reaproveitado pela
+    próxima remessa). Devolve o novo caminho do PDF, ou None se ele não estava na pasta.
+    """
+    registro = base.remessa(remessa)
+    if registro is None:
+        raise EnvioInvalidoError(f"Remessa {remessa} não existe")
+    if registro.entregue_em:
+        raise EnvioInvalidoError(
+            f"Remessa {remessa} já foi entregue em {registro.entregue_em:%d/%m/%Y}: não dá para cancelar"
+        )
+    pdf = Path(pasta) / f"remessa-{remessa}.pdf"
+    guardado = None
+    if pdf.exists():
+        guardado = pdf.with_name(f"remessa-{remessa}-cancelada-{agora:%Y%m%d-%H%M%S}.pdf")
+        os.replace(pdf, guardado)  # primeiro o arquivo: se falhar, a remessa continua valendo
+    base.excluir_remessa_pendente(remessa)
+    return guardado
 
 
 def registrar_envio(

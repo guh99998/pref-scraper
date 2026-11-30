@@ -384,3 +384,83 @@ def test_retorno_entregue_aguarda_e_fecha_quando_o_portal_volta_para_a_empresa(s
     assert servico.classificar_lote(_lote(base, "A03"), HOJE).situacao is Situacao.AGUARDANDO
     base.registrar_consulta(INS["A03"], AGORA, EMPRESA.titular, False)
     assert servico.classificar_lote(_lote(base, "A03"), HOJE).situacao is Situacao.DISPONIVEL
+
+
+# --- spec 005: lote à venda com contrato ativo -----------------------------------------------------
+
+
+def test_005_lote_a_venda_com_contrato_ativo_vira_revisao_e_nao_entra_na_remessa(servico, base, tmp_path):
+    from pref_scraper.titularidade.configuracao import Vendas
+
+    # A01 e A02 têm contrato ativo (Ana); A03 não tem contrato
+    servico.verificar(portal_padrao())
+    antes = {c: servico.classificar_lote(LoteCadastro(INS[c], EMP, c), HOJE).situacao for c in INS}
+    assert antes["A01"] is Situacao.APTO
+
+    csv_texto = "Status,Quadra,Lote\nLIVRE,A,1\nVENDIDO,A,2\nRESERVADO,A,3\n"
+    r = servico.atualizar_vendas(Vendas("abcDEF123_-abcDEF123_-xyz", "Aba", EMP), lambda url: csv_texto)
+    assert r.a_venda == 2 and r.com_contrato == ["A01"]
+
+    depois = {c: servico.classificar_lote(LoteCadastro(INS[c], EMP, c), HOJE) for c in INS}
+    assert depois["A01"].situacao is Situacao.REVISAO
+    assert "à venda" in " ".join(depois["A01"].motivos)
+    assert depois["A02"].situacao is Situacao.APTO  # VENDIDO: nada muda
+    assert depois["A03"].situacao is Situacao.DISPONIVEL  # à venda e sem contrato: nada muda
+
+    g = servico.gerar(portal_padrao(), tmp_path / "r", HOJE, aceitar_dados_antigos=True)
+    assert [x.lote for x in g.incluidos] == ["A02"]
+
+
+def test_005_falha_na_leitura_mantem_a_lista_anterior(servico, base):
+    from pref_scraper.titularidade.configuracao import Vendas
+    from pref_scraper.titularidade.vendas import VendasError
+
+    cfg = Vendas("abcDEF123_-abcDEF123_-xyz", "Aba", EMP)
+    servico.atualizar_vendas(cfg, lambda url: "Status,Quadra,Lote\nLIVRE,A,1\n")
+    with pytest.raises(VendasError):
+        servico.atualizar_vendas(cfg, lambda url: "<html>login</html>")
+    assert base.lote_a_venda(EMP, "A01")
+
+
+# --- cancelar remessa ---------------------------------------------------------------------------------
+
+
+def gerar_remessa(servico, pasta):
+    servico.verificar(portal_padrao())
+    return servico.gerar(portal_padrao(), pasta, HOJE, aceitar_dados_antigos=True)
+
+
+def test_cancelar_remessa_pendente_libera_os_lotes_e_guarda_o_pdf(servico, base, tmp_path):
+    from pref_scraper.titularidade.servico import cancelar_remessa
+
+    pasta = tmp_path / "r"
+    g = gerar_remessa(servico, pasta)
+    assert g.remessa == 1 and base.lotes_em_remessa_pendente()
+    pdf = cancelar_remessa(base, 1, pasta, AGORA)
+    assert base.remessa(1) is None and not base.lotes_em_remessa_pendente()
+    assert not (pasta / "remessa-1.pdf").exists()
+    assert pdf == pasta / "remessa-1-cancelada-20261104-100000.pdf" and pdf.exists()
+    nova = servico.gerar(portal_padrao(), pasta, HOJE, aceitar_dados_antigos=True)
+    assert [x.lote for x in nova.incluidos] == ["A01", "A02"]
+    assert (pasta / "remessa-1.pdf").exists() and pdf.exists()  # o número volta; o PDF cancelado fica
+
+
+def test_cancelar_remessa_sem_pdf_na_pasta_funciona(servico, base, tmp_path):
+    from pref_scraper.titularidade.servico import cancelar_remessa
+
+    gerar_remessa(servico, tmp_path / "r")
+    (tmp_path / "r" / "remessa-1.pdf").unlink()
+    assert cancelar_remessa(base, 1, tmp_path / "r", AGORA) is None
+    assert base.remessa(1) is None
+
+
+def test_cancelar_remessa_inexistente_ou_entregue_e_erro(servico, base, tmp_path):
+    from pref_scraper.titularidade.servico import EnvioInvalidoError, cancelar_remessa
+
+    with pytest.raises(EnvioInvalidoError, match="não existe"):
+        cancelar_remessa(base, 9, tmp_path, AGORA)
+    gerar_remessa(servico, tmp_path / "r")
+    servico.registrar_envio(1, HOJE)
+    with pytest.raises(EnvioInvalidoError, match="já foi entregue"):
+        cancelar_remessa(base, 1, tmp_path / "r", AGORA)
+    assert base.remessa(1) is not None

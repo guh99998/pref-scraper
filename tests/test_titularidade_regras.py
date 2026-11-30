@@ -85,8 +85,8 @@ def test_rg_e_opcional():
 
 
 @pytest.mark.parametrize("tel", ["", "(  )", "(  )     -    ", None])
-def test_telefone_so_com_mascara_conta_como_vazio(tel):
-    assert campos_faltando(cliente(telefone=tel)) == ["telefone"]
+def test_telefone_e_opcional(tel):
+    assert campos_faltando(cliente(telefone=tel)) == []
 
 
 def test_cpf_vazio_falta():
@@ -238,9 +238,13 @@ def test_8_vencido_vem_antes_de_campos_faltando():
 
 
 def test_9_campo_obrigatorio_faltando_e_revisao_listando():
-    r = cls(contratos=[contrato(telefone="(  )", endereco="")])
+    r = cls(contratos=[contrato(doc="", endereco="")])
     assert r.situacao is Situacao.REVISAO
-    assert "telefone" in " ".join(r.motivos) and "endereço" in " ".join(r.motivos)
+    assert "CPF/CNPJ" in " ".join(r.motivos) and "endereço" in " ".join(r.motivos)
+
+
+def test_9_sem_telefone_continua_apto():
+    assert cls(contratos=[contrato(telefone="(  )")]).situacao is Situacao.APTO
 
 
 def test_10_caso_contrario_e_apto():
@@ -255,4 +259,115 @@ def test_quitado_sem_envio_e_apto():
 
 def test_4_envio_legado_sem_cliente_conhecido_nao_aciona_revisao():
     r = cls(envio=Envio(date(2026, 9, 17), None))
+    assert r.situacao is Situacao.AGUARDANDO
+
+
+# --- spec 005: lote à venda com contrato ativo --------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "dono",
+    [EMPRESA, ANA, OUTRA, None],
+    ids=["empresa", "cliente (concluído)", "terceiro", "sem consulta"],
+)
+def test_005_a_venda_com_contrato_ativo_vai_para_revisao(dono):
+    r = cls(consulta=consulta(dono) if dono else None, a_venda=True)
+    assert r.situacao is Situacao.REVISAO
+    texto = " ".join(r.motivos)
+    assert "à venda" in texto and "Ana Maria Souza" in texto
+
+
+def test_005_a_venda_sem_contrato_ativo_nao_muda():
+    assert cls(contratos=[], a_venda=True).situacao is Situacao.DISPONIVEL
+    cancelado = [contrato("Cancelado")]
+    assert cls(contratos=cancelado, a_venda=True).situacao is Situacao.DISPONIVEL
+
+
+def test_005_sem_a_venda_nada_muda():
+    assert cls().situacao is Situacao.APTO
+    assert cls(consulta=consulta(ANA)).situacao is Situacao.CONCLUIDO
+
+
+# --- spec 006: lotes ignorados, permuta e escriturado ---------------------------------------------
+
+
+def _classificar(**kw):
+    args = dict(
+        consulta=consulta(dono=Titular("Outra Pessoa", "")),
+        contratos=[contrato("Quitado")],
+        envio=None,
+        unidade_legivel=True,
+        empresa=EMPRESA,
+        hoje=HOJE,
+    )
+    args.update(kw)
+    return classificar(**args)
+
+
+def test_lote_ignorado_vale_mesmo_sem_consulta():
+    r = _classificar(consulta=None, ignorado="unificado ao B12")
+    assert r.situacao is Situacao.IGNORADO
+    assert r.motivos == ["unificado ao B12"]
+
+
+def test_permuta_com_iptu_em_terceiro_e_ignorada():
+    r = _classificar(permutantes=frozenset({"ana maria souza"}))
+    assert r.situacao is Situacao.IGNORADO
+    assert "permuta" in r.motivos[0]
+
+
+def test_sem_permuta_iptu_em_terceiro_continua_revisao():
+    assert _classificar().situacao is Situacao.REVISAO
+
+
+def test_permuta_com_iptu_na_empresa_nao_e_ignorada():
+    r = _classificar(consulta=consulta(dono=EMPRESA), permutantes=frozenset({"ana maria souza"}))
+    assert r.situacao is not Situacao.IGNORADO
+
+
+def test_escriturado_com_iptu_em_terceiro_e_ignorado():
+    r = _classificar(contratos=[contrato("Escriturado")])
+    assert r.situacao is Situacao.IGNORADO
+    assert "escriturado" in r.motivos[0]
+
+
+def test_escriturado_com_iptu_na_empresa_continua_revisao():
+    r = _classificar(consulta=consulta(dono=EMPRESA), contratos=[contrato("Escriturado")])
+    assert r.situacao is Situacao.REVISAO
+
+
+def test_escriturado_no_nome_do_comprador_continua_concluido():
+    r = _classificar(consulta=consulta(dono=ANA), contratos=[contrato("Escriturado")])
+    assert r.situacao is Situacao.CONCLUIDO
+
+
+def test_cessao_confirmada_vira_apto_enquanto_o_portal_segue_no_cedente():
+    r = _classificar(cessao_de="outra pessoa")
+    assert r.situacao is Situacao.APTO
+
+
+def test_cessao_confirmada_com_divida_vira_vencido():
+    r = _classificar(consulta=consulta(dono=Titular("Outra Pessoa", ""), vencida=True), cessao_de="outra pessoa")
+    assert r.situacao is Situacao.VENCIDO
+
+
+def test_cessao_confirmada_perde_efeito_se_o_portal_mudar_para_outro_nome():
+    r = _classificar(consulta=consulta(dono=Titular("Terceira Pessoa", "")), cessao_de="outra pessoa")
+    assert r.situacao is Situacao.REVISAO
+
+
+def test_cessao_confirmada_conclui_quando_o_portal_passa_ao_comprador():
+    r = _classificar(consulta=consulta(dono=ANA), cessao_de="outra pessoa")
+    assert r.situacao is Situacao.CONCLUIDO
+
+
+def test_cessao_confirmada_ignora_envio_anterior_sem_cliente_ou_para_o_cedente():
+    antigo = Envio(date(2026, 9, 16), None)
+    para_cedente = Envio(date(2026, 9, 16), Titular("Outra Pessoa", ""))
+    assert _classificar(cessao_de="outra pessoa", envio=antigo).situacao is Situacao.APTO
+    assert _classificar(cessao_de="outra pessoa", envio=para_cedente).situacao is Situacao.APTO
+
+
+def test_cessao_confirmada_com_envio_para_o_comprador_atual_fica_aguardando():
+    r = _classificar(cessao_de="outra pessoa", envio=Envio(date(2026, 11, 6), ANA))
     assert r.situacao is Situacao.AGUARDANDO

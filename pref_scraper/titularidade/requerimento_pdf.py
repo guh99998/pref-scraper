@@ -91,7 +91,7 @@ def montar_dados(lote: LoteCadastro, contrato: Contrato, hoje: date) -> DadosReq
         doc=c.doc,
         rg=c.rg,
         endereco=c.endereco,
-        telefone=c.telefone or "",
+        telefone=c.telefone if _digitos(c.telefone) else "",  # só a máscara "( )" = sem telefone
         data=hoje,
     )
 

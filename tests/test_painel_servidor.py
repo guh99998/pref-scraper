@@ -872,3 +872,85 @@ def test_usuario_comum_nao_altera_os_dados(ambiente):
 
 def test_administrador_aparece_no_estado(ambiente):
     assert ambiente[0].estado()["admin"] is True
+
+
+# --- spec 005: lotes à venda ------------------------------------------------------------------------
+
+
+def _configurar_vendas(painel, texto):
+    from pref_scraper.titularidade.configuracao import Vendas
+
+    painel.vendas = Vendas("abcDEF123_-abcDEF123_-xyz", "Aba", EMP)
+    painel.buscar_vendas = lambda url: texto
+
+
+def test_vendas_sem_configuracao_explica(ambiente):
+    _, servidor, _, _ = ambiente
+    r, corpo = chamar(servidor, "POST", "/api/vendas", {})
+    assert r.status == 422 and "[vendas]" in json_de(corpo)["erro"]
+    assert estado_de(servidor)["vendas"] == {"configurada": False, "atualizada_em": None}
+
+
+def test_vendas_atualiza_e_manda_o_lote_com_contrato_para_revisao(ambiente):
+    painel, servidor, _, _ = ambiente
+    _configurar_vendas(painel, "Status,Quadra,Lote\nLIVRE,A,1\nVENDIDO,A,2\n")
+    r, corpo = chamar(servidor, "POST", "/api/vendas", {})
+    assert r.status == 200 and json_de(corpo) == {"a_venda": 1, "com_contrato": ["A01"]}
+    estado = estado_de(servidor)
+    assert estado["vendas"]["configurada"] and estado["vendas"]["atualizada_em"]
+    lotes = {x["lote"]: x for x in estado["lotes"]}
+    assert lotes["A01"]["situacao"] == "revisão" and "à venda" in lotes["A01"]["motivos"]
+
+
+def test_vendas_com_planilha_ilegivel_da_422_e_nao_grava(ambiente):
+    painel, servidor, _, _ = ambiente
+    _configurar_vendas(painel, "<html>login</html>")
+    r, corpo = chamar(servidor, "POST", "/api/vendas", {})
+    assert r.status == 422 and "CSV" in json_de(corpo)["erro"]
+    assert estado_de(servidor)["vendas"]["atualizada_em"] is None
+
+
+def test_gerar_atualiza_as_vendas_antes_e_nao_gera_se_falhar(ambiente):
+    painel, servidor, _, _ = ambiente
+    chamar(servidor, "POST", "/api/verificar", {})
+    painel.tarefas.aguardar(10)
+    _configurar_vendas(painel, "<html>login</html>")
+    r, corpo = chamar(servidor, "POST", "/api/gerar", {})
+    assert r.status == 422 and "CSV" in json_de(corpo)["erro"]
+    _configurar_vendas(painel, "Status,Quadra,Lote\nLIVRE,A,1\n")
+    r, _ = chamar(servidor, "POST", "/api/gerar", {})
+    assert r.status == 202
+    painel.tarefas.aguardar(20)
+    assert estado_de(servidor)["tarefa"]["resultado"]["incluidos"] == ["A02"]
+
+
+# --- cancelar remessa ---------------------------------------------------------------------------------
+
+
+def test_cancelar_remessa_libera_os_lotes_e_guarda_o_pdf(ambiente):
+    painel, servidor, _, _ = ambiente
+    chamar(servidor, "POST", "/api/verificar", {})
+    painel.tarefas.aguardar(10)
+    chamar(servidor, "POST", "/api/gerar", {})
+    painel.tarefas.aguardar(20)
+    r, corpo = chamar(servidor, "POST", "/api/cancelar", {"remessa": 1})
+    assert r.status == 200 and json_de(corpo)["pdf"].startswith("remessa-1-cancelada-")
+    estado = estado_de(servidor)
+    assert estado["remessas"] == []
+    assert not (painel.pasta_remessas / "remessa-1.pdf").exists()
+    assert len(list(painel.pasta_remessas.glob("remessa-1-cancelada-*.pdf"))) == 1
+
+
+def test_cancelar_remessa_entregue_ou_inexistente_da_422(ambiente):
+    painel, servidor, _, _ = ambiente
+    r, corpo = chamar(servidor, "POST", "/api/cancelar", {"remessa": 7})
+    assert r.status == 422 and "não existe" in json_de(corpo)["erro"]
+    r, corpo = chamar(servidor, "POST", "/api/cancelar", {"remessa": "x"})
+    assert r.status == 422
+    chamar(servidor, "POST", "/api/verificar", {})
+    painel.tarefas.aguardar(10)
+    chamar(servidor, "POST", "/api/gerar", {})
+    painel.tarefas.aguardar(20)
+    chamar(servidor, "POST", "/api/enviado", {"remessa": 1, "data": date.today().isoformat(), "exceto": ""})
+    r, corpo = chamar(servidor, "POST", "/api/cancelar", {"remessa": 1})
+    assert r.status == 422 and "já foi entregue" in json_de(corpo)["erro"]

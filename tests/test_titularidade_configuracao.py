@@ -39,3 +39,66 @@ def test_toml_invalido(tmp_path):
     f.write_text("isto = [nao fecha", encoding="utf-8")
     with pytest.raises(ConfiguracaoError, match="inválid"):
         carregar(f)
+
+
+# --- spec 005 ---------------------------------------------------------------------------------------
+
+VENDAS = """
+[vendas]
+planilha_id = "abcDEF123_-abcDEF123_-xyz"
+aba = "Loteamento Teste"
+empreendimento = "LOTEAMENTO TESTE"
+"""
+
+
+def test_005_sem_secao_vendas_nao_ha_planilha(tmp_path):
+    from pref_scraper.titularidade.configuracao import carregar_vendas
+
+    f = tmp_path / "c.toml"
+    f.write_text(TOML, encoding="utf-8")
+    assert carregar_vendas(f) is None
+
+
+def test_005_carrega_secao_vendas(tmp_path):
+    from pref_scraper.titularidade.configuracao import carregar_vendas
+
+    f = tmp_path / "c.toml"
+    f.write_text(TOML + VENDAS, encoding="utf-8")
+    v = carregar_vendas(f)
+    assert (v.planilha_id, v.aba, v.empreendimento) == (
+        "abcDEF123_-abcDEF123_-xyz",
+        "Loteamento Teste",
+        "LOTEAMENTO TESTE",
+    )
+
+
+def test_005_secao_vendas_incompleta_diz_o_que_falta(tmp_path):
+    from pref_scraper.titularidade.configuracao import carregar_vendas
+
+    f = tmp_path / "c.toml"
+    f.write_text(TOML + '[vendas]\nplanilha_id = "x"\n', encoding="utf-8")
+    with pytest.raises(ConfiguracaoError, match="aba, empreendimento"):
+        carregar_vendas(f)
+
+
+def test_permutantes_lidos_da_secao_permuta(tmp_path):
+    from pref_scraper.titularidade.configuracao import carregar
+
+    arq = tmp_path / "t.toml"
+    arq.write_text(
+        '[empresa]\nrazao_social="X"\nnome_curto="X"\ncnpj="1"\nendereco="R"\ncidade="C"\nrepresentante="M"\n'
+        '[permuta]\nclientes=["José Carlos Fonseca"]\n',
+        encoding="utf-8",
+    )
+    assert carregar(arq).permutantes == frozenset({"jose carlos fonseca"})
+
+
+def test_sem_secao_permuta_nao_ha_permutantes(tmp_path):
+    from pref_scraper.titularidade.configuracao import carregar
+
+    arq = tmp_path / "t.toml"
+    arq.write_text(
+        '[empresa]\nrazao_social="X"\nnome_curto="X"\ncnpj="1"\nendereco="R"\ncidade="C"\nrepresentante="M"\n',
+        encoding="utf-8",
+    )
+    assert carregar(arq).permutantes == frozenset()

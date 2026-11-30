@@ -225,3 +225,68 @@ def test_excluir_remessa_pendente_nao_apaga_remessa_entregue(base):
     base.excluir_remessa_pendente(pendente)
     assert base.remessa(entregue) is not None and base.envio_do_lote("I1") is not None
     assert base.remessa(pendente) is None and base.lotes_em_remessa_pendente() == {}
+
+
+# --- spec 005: lotes à venda -----------------------------------------------------------------------
+
+
+def test_005_substituir_vendas_troca_a_lista_anterior(tmp_path):
+    from datetime import datetime
+
+    base = Base.abrir(tmp_path / "v.db")
+    try:
+        assert base.vendas_atualizadas_em() is None
+        assert not base.lote_a_venda("Emp", "B31")
+        base.substituir_vendas("Emp", {"B31": "LIVRE", "C06": "RESERVADO"}, datetime(2026, 11, 6, 9, 0))
+        assert base.lote_a_venda("Emp", "B31") and base.lote_a_venda("Emp", "C06")
+        assert not base.lote_a_venda("Outro", "B31")  # só vale no empreendimento da planilha
+        base.substituir_vendas("Emp", {"C06": "RESERVADO"}, datetime(2026, 11, 7, 9, 0))
+        assert not base.lote_a_venda("Emp", "B31") and base.lote_a_venda("Emp", "C06")
+        assert base.vendas_atualizadas_em() == datetime(2026, 11, 7, 9, 0)
+        base.substituir_vendas("Emp", {}, datetime(2026, 11, 8, 9, 0))  # ninguém à venda é válido
+        assert not base.lote_a_venda("Emp", "C06")
+        assert base.vendas_atualizadas_em() == datetime(2026, 11, 8, 9, 0)
+    finally:
+        base.fechar()
+
+
+def test_005_base_antiga_ganha_a_tabela_de_vendas(tmp_path):
+    import sqlite3
+
+    from pref_scraper.titularidade.base import Base
+
+    caminho = tmp_path / "antiga.db"
+    Base.abrir(caminho).fechar()
+    con = sqlite3.connect(caminho)
+    con.execute("DROP TABLE IF EXISTS venda_lote")
+    con.commit()
+    con.close()
+    base = Base.abrir(caminho)
+    try:
+        assert not base.lote_a_venda("Emp", "A01")
+    finally:
+        base.fechar()
+
+
+def test_lote_ignorado_grava_lista_e_desfaz(tmp_path):
+    from pref_scraper.titularidade.base import Base
+
+    b = Base.abrir(tmp_path / "t.db")
+    assert b.motivo_ignorado("Jardim", "B07") == ""
+    b.ignorar_lote("Jardim", "B07", "unificado ao B12")
+    assert b.motivo_ignorado("Jardim", "B07") == "unificado ao B12"
+    assert b.lotes_ignorados() == [("Jardim", "B07", "unificado ao B12")]
+    assert b.deixar_de_ignorar_lote("Jardim", "B07") is True
+    assert b.deixar_de_ignorar_lote("Jardim", "B07") is False
+    assert b.motivo_ignorado("Jardim", "B07") == ""
+
+
+def test_cessao_confirmada_grava_e_desfaz(tmp_path):
+    from pref_scraper.titularidade.base import Base
+
+    b = Base.abrir(tmp_path / "t.db")
+    assert b.cedente_da_cessao("Jardim", "B33") == ""
+    b.confirmar_cessao("Jardim", "B33", "Ana Cedente", "cessão para o comprador")
+    assert b.cedente_da_cessao("Jardim", "B33") == "Ana Cedente"
+    assert b.deixar_de_confirmar_cessao("Jardim", "B33") is True
+    assert b.cedente_da_cessao("Jardim", "B33") == ""

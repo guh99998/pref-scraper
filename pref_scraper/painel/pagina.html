@@ -279,6 +279,7 @@ dialog .botoes { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex
             <option value="">Entrega: todos os lotes</option>
             <option value="entregue">Já entregues na prefeitura</option>
             <option value="nao-entregue">Ainda não entregues</option>
+            <option value="incerto">Envio incerto (conferir)</option>
           </select>
           <span class="contagem" id="contagem" aria-live="polite"></span>
         </div>
@@ -305,6 +306,11 @@ dialog .botoes { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex
                 <button type="button" class="primario" id="b-verificar">Verificar</button>
               </div>
             </li>
+            <li id="passo-vendas" hidden>
+              <h3>Atualizar lotes à venda</h3>
+              <p>Lê a planilha de vendas. Lote à venda que ainda tem contrato ativo vai para revisão (tirar o IPTU do nome do cliente). A geração da remessa já atualiza isso sozinha. <span id="vendas-estado"></span></p>
+              <button type="button" id="b-vendas">Atualizar vendas</button>
+            </li>
             <li>
               <h3>Gerar remessa dos lotes aptos e em retorno</h3>
               <p>Consulta de novo os lotes aptos (troca para o cliente) e em retorno (distrato: volta para a empresa) e cria o PDF dos requerimentos, uma página por lote. <a class="link" id="modelo" href="#" target="_blank" rel="noopener">Ver o modelo do requerimento</a></p>
@@ -319,7 +325,10 @@ dialog .botoes { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex
                 <div><label for="r-data">Data da entrega</label><input id="r-data" type="date"></div>
                 <div><label for="r-exceto">Fora da entrega</label><input id="r-exceto" type="text" placeholder="A01, B12" autocapitalize="characters"></div>
               </div>
-              <div class="acoes"><button type="button" class="primario" id="b-entrega">Registrar entrega</button></div>
+              <div class="acoes">
+                <button type="button" class="primario" id="b-entrega">Registrar entrega</button>
+                <button type="button" id="b-cancelar-remessa" title="Só remessas ainda não entregues">Cancelar remessa</button>
+              </div>
             </li>
           </ol>
         </section>
@@ -534,7 +543,7 @@ function desenharTabela() {
   const termo = $("busca").value.trim().toLowerCase(), entrega = $("f-entrega").value;
   const linhas = estado.lotes.filter((l) =>
     (!filtro || l.situacao === filtro) &&
-    (!entrega || (entrega === "entregue" ? !!l.enviado_em : !l.enviado_em)) &&
+    (!entrega || (entrega === "incerto" ? /\bincerto\b/i.test(l.observacao || "") : entrega === "entregue" ? !!l.enviado_em : !l.enviado_em)) &&
     (!termo || [l.lote, l.cliente, l.inscricao, l.proprietario].join(" ").toLowerCase().includes(termo)));
   const corpo = $("corpo");
   corpo.replaceChildren();
@@ -588,6 +597,10 @@ function desenharGuia() {
   $("guia").hidden = !(estado.admin && (estado.total === 0 || !estado.importacao || estado.lotes.every((l) => !l.consultado_em)));
 }
 function desenharAvisos() {
+  $("passo-vendas").hidden = !(estado.vendas && estado.vendas.configurada);
+  if (estado.vendas && estado.vendas.atualizada_em && !$("vendas-estado").textContent) {
+    $("vendas-estado").textContent = "Última leitura: " + new Date(estado.vendas.atualizada_em).toLocaleString("pt-BR") + ".";
+  }
   const imp = estado.importacao, aviso = $("aviso-importacao");
   aviso.replaceChildren();
   let texto = null;
@@ -725,8 +738,10 @@ function atualizarBotoes() {
   const parado = !ocupado();
   const remessa = !!$("r-remessa").value;
   $("b-verificar").disabled = !parado;
+  $("b-vendas").disabled = !parado;
   $("b-gerar").disabled = !parado;
   $("b-entrega").disabled = !parado || !remessa;
+  $("b-cancelar-remessa").disabled = !parado || !remessa;
   $("b-info").disabled = !parado;
   $("b-docs").disabled = !parado;
   $("b-planilha").disabled = !parado || !envios.planilha;
@@ -851,6 +866,12 @@ for (const r of document.querySelectorAll("input[name=p-modo]")) {
   r.addEventListener("change", () => { $("p-docs").hidden = document.querySelector("input[name=p-modo]:checked").value !== "documentos"; });
 }
 
+$("b-vendas").addEventListener("click", async () => {
+  const r = await acao("/api/vendas", {});
+  if (!r) return;
+  const n = r.com_contrato.length;
+  $("vendas-estado").textContent = `${r.a_venda} à venda na planilha` + (n ? `; em revisão por ter contrato ativo: ${r.com_contrato.join(", ")}` : "; nenhum com contrato ativo.");
+});
 $("b-verificar").addEventListener("click", () => {
   const v = $("limite").value.trim();
   acao("/api/verificar", v ? { limite: Number(v) } : {});
@@ -873,6 +894,12 @@ $("b-entrega").addEventListener("click", async () => {
     if (r.avisos.length) mostrarErro(r.avisos.join(" "), "aviso");
     else mostrarErro(`${plural(r.enviados, "lote registrado", "lotes registrados")} como entregues.`, "ok");
   }
+});
+$("b-cancelar-remessa").addEventListener("click", async () => {
+  const remessa = Number($("r-remessa").value);
+  if (!(await confirmar(`Cancelar a remessa ${remessa}?`, "Os lotes dela voltam a poder entrar em outra remessa. O PDF é guardado com o nome 'cancelada'. Só vale para remessa ainda não entregue."))) return;
+  const r = await acao("/api/cancelar", { remessa });
+  if (r) mostrarErro(`Remessa ${remessa} cancelada.`, "ok");
 });
 $("b-info").addEventListener("click", () => acao("/api/imovel", { inscricao: $("i-inscricao").value }));
 $("b-docs").addEventListener("click", () => {

@@ -7,6 +7,7 @@ from datetime import date
 from enum import Enum
 
 SITUACOES_ATIVAS = {"confirmado", "quitado", "escriturado"}
+MOTIVO_A_VENDA = "à venda na planilha"
 
 
 class Situacao(Enum):
@@ -18,6 +19,7 @@ class Situacao(Enum):
     VENCIDO = "vencido"
     APTO = "apto"
     RETORNO = "retorno"
+    IGNORADO = "ignorado"
 
 
 @dataclass(frozen=True)
@@ -89,6 +91,7 @@ def mesmo_titular(a: Titular, b: Titular) -> bool:
 
 
 def campos_faltando(cliente: Cliente) -> list[str]:
+    """Nome, CPF/CNPJ e endereço são obrigatórios; RG e telefone são opcionais (spec 006)."""
     faltando = []
     if not normalizar_nome(cliente.nome):
         faltando.append("nome")
@@ -96,8 +99,6 @@ def campos_faltando(cliente: Cliente) -> list[str]:
         faltando.append("CPF/CNPJ")
     if not (cliente.endereco or "").strip():
         faltando.append("endereço")
-    if not _digitos(cliente.telefone):  # só a máscara "( )" conta como vazio
-        faltando.append("telefone")
     return faltando
 
 
@@ -109,24 +110,47 @@ def classificar(
     unidade_legivel: bool,
     empresa: Titular,
     hoje: date,
+    a_venda: bool = False,
+    ignorado: str = "",
+    permutantes: frozenset[str] = frozenset(),
+    cessao_de: str = "",
 ) -> Classificacao:
     def revisao(*motivos: str) -> Classificacao:
         return Classificacao(Situacao.REVISAO, list(motivos))
+
+    ativos = [c for c in contratos if normalizar_nome(c.situacao) in SITUACOES_ATIVAS]
+
+    # lote que o usuário mandou ignorar (ex.: unificado a outro lote)
+    if ignorado:
+        return Classificacao(Situacao.IGNORADO, [ignorado])
+
+    # 0: o lote voltou para a venda, mas o sistema ainda tem contrato ativo (vale em qualquer situação)
+    if a_venda and ativos:
+        clientes = ", ".join(c.cliente.nome for c in ativos)
+        return revisao(
+            f"{MOTIVO_A_VENDA}, mas com contrato ativo de '{clientes}': tirar o IPTU do nome do cliente"
+        )
 
     # 1
     if consulta is None:
         return Classificacao(Situacao.NAO_VERIFICADO)
 
-    ativos = [c for c in contratos if normalizar_nome(c.situacao) in SITUACOES_ATIVAS]
     dono = consulta.proprietario
 
     # 2
     if any(mesmo_titular(dono, c.cliente.titular) for c in ativos):
         return Classificacao(Situacao.CONCLUIDO)
 
+    # cessão confirmada pelo usuário: enquanto o portal seguir no cedente, o lote é uma troca comum
+    cessao_confirmada = bool(ativos) and bool(cessao_de) and normalizar_nome(dono.nome) == cessao_de
+
     # 3
-    if not mesmo_titular(dono, empresa):
+    if not mesmo_titular(dono, empresa) and not cessao_confirmada:
         if ativos:
+            if all(normalizar_nome(c.cliente.nome) in permutantes for c in ativos):
+                return Classificacao(Situacao.IGNORADO, ["permuta na compra do loteamento"])
+            if all(normalizar_nome(c.situacao) == "escriturado" for c in ativos):
+                return Classificacao(Situacao.IGNORADO, ["escriturado: IPTU fora da Portucale, nada a fazer"])
             clientes = ", ".join(c.cliente.nome for c in ativos)
             return revisao(f"possível cessão: portal '{dono.nome}', contrato '{clientes}'")
         if envio and envio.tipo == "retorno":
@@ -138,6 +162,11 @@ def classificar(
         if consulta.divida_vencida:
             return revisao(f"distrato com dívida: IPTU em nome de '{dono.nome}'")
         return Classificacao(Situacao.RETORNO, [f"distrato: IPTU em nome de '{dono.nome}'"])
+
+    if cessao_confirmada and envio and not (
+        envio.cliente and mesmo_titular(envio.cliente, ativos[0].cliente.titular)
+    ):
+        envio = None  # na cessão, só vale o envio feito para o comprador atual do contrato
 
     if envio and envio.tipo == "retorno":
         envio = None  # o retorno já se cumpriu (portal na empresa); não é envio para o novo comprador

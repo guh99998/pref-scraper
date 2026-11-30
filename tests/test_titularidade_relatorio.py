@@ -25,7 +25,7 @@ def servico(tmp_path):
     base.substituir_contratos(
         [
             ParceiroLinha("1", "Ana Souza", "111.444.777-35", "", "Rua Um, 10", "(35)99999-0000"),
-            ParceiroLinha("2", "Bia Lima", "529.982.247-25", "", "Rua Dois, 5", "(  )"),
+            ParceiroLinha("2", "Bia Lima", "529.982.247-25", "", "", "(35) 98888-0000"),
         ],
         [
             ContratoLinha("10", "Confirmado", "1", EMP, "x", ["A01", "A02"]),
@@ -35,7 +35,7 @@ def servico(tmp_path):
         AGORA,
     )
     emp = EMPRESA.titular
-    # A01 apto; A02 aguardando (enviado há 10 dias); A03 revisão (telefone vazio);
+    # A01 apto; A02 aguardando (enviado há 10 dias); A03 revisão (endereço vazio);
     # A04 disponível; A05 não verificado
     for c in ("A01", "A02", "A03", "A04"):
         base.registrar_consulta(INS[c], AGORA, emp, c == "A02")
@@ -66,7 +66,7 @@ def test_linha_traz_cliente_dias_alerta_e_motivos(servico):
     assert linhas["A01"].cliente == "Ana Souza" and linhas["A01"].inscricao == INS["A01"]
     assert linhas["A02"].dias_desde_envio == 10 and linhas["A02"].enviado_em == date(2026, 10, 25)
     assert "dívida" in linhas["A02"].alerta.lower()
-    assert "telefone" in linhas["A03"].motivos
+    assert "endereço" in linhas["A03"].motivos
     assert linhas["A04"].cliente == ""
 
 

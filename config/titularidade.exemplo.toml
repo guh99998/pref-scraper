@@ -7,3 +7,16 @@ cnpj = "11.222.333/0001-81"
 endereco = "Rua Exemplo, 100 - Centro - Monte Sião/MG"
 cidade = "Monte Sião"
 representante = "Maria Exemplo"
+
+# Opcional: planilha Google de vendas (compartilhada como "qualquer pessoa com o link pode ver").
+# Lote LIVRE/RESERVADO com contrato ativo no sistema vai para revisão. Sem esta seção a regra fica desligada.
+# planilha_id = o trecho entre /d/ e /edit no endereço da planilha; aba = nome da aba do loteamento.
+[vendas]
+planilha_id = "COLE_AQUI_O_ID_DA_PLANILHA"
+aba = "Nome da aba"
+empreendimento = "Nome do empreendimento como está na base"
+
+# Opcional: lotes recebidos na permuta da compra do loteamento (nomes como no contrato).
+# Contrato em nome deles com o IPTU em terceiro fica como "ignorado" em vez de "revisão".
+[permuta]
+clientes = ["Fulano Exemplo da Silva"]

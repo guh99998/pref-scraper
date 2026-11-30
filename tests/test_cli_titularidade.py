@@ -485,3 +485,95 @@ def test_painel_funciona_tambem_como_comando_principal(tmp_path, base_arg, confi
 def test_painel_apaga_as_planilhas_enviadas_ao_encerrar(tmp_path, base_arg, config_arg, servidor_falso):
     rodar("painel", "--sem-abrir", *base_arg, *config_arg)
     assert not servidor_falso["painel"].envios.pasta.exists()
+
+
+# --- spec 005: lotes à venda ------------------------------------------------------------------------
+
+VENDAS = f"""
+[vendas]
+planilha_id = "abcDEF123_-abcDEF123_-xyz"
+aba = "Aba"
+empreendimento = "{EMP}"
+"""
+
+
+@pytest.fixture
+def config_vendas_arg(tmp_path):
+    f = tmp_path / "titularidade-vendas.toml"
+    f.write_text(CONFIG + VENDAS, encoding="utf-8")
+    return ["--config", str(f)]
+
+
+def planilha_vendas(monkeypatch, texto):
+    monkeypatch.setattr(cli_titularidade, "buscar_csv", lambda url: texto)
+
+
+def test_vendas_sem_secao_explica_como_configurar(tmp_path, base_arg, config_arg):
+    migrar_antes(tmp_path, base_arg)
+    r = rodar("vendas", *base_arg, *config_arg)
+    assert r.exit_code == 2 and "[vendas]" in r.output
+
+
+def test_vendas_marca_o_lote_com_contrato_para_revisao(
+    tmp_path, base_arg, config_vendas_arg, portal, monkeypatch
+):
+    preparar_apto(tmp_path, base_arg, config_vendas_arg)
+    planilha_vendas(monkeypatch, "Status,Quadra,Lote\nLIVRE,A,1\n")
+    r = rodar("vendas", *base_arg, *config_vendas_arg)
+    assert r.exit_code == 0, r.output
+    assert "1 lote à venda" in r.output and "A01" in r.output and "revisão" in r.output
+
+
+def test_vendas_com_planilha_ilegivel_sai_com_2(tmp_path, base_arg, config_vendas_arg, monkeypatch):
+    migrar_antes(tmp_path, base_arg)
+    planilha_vendas(monkeypatch, "<html>login</html>")
+    r = rodar("vendas", *base_arg, *config_vendas_arg)
+    assert r.exit_code == 2 and "CSV" in r.output
+
+
+def test_gerar_nao_gera_se_a_planilha_de_vendas_falhar(
+    tmp_path, base_arg, config_vendas_arg, portal, monkeypatch
+):
+    preparar_apto(tmp_path, base_arg, config_vendas_arg)
+    planilha_vendas(monkeypatch, "<html>login</html>")
+    pasta = tmp_path / "remessas"
+    r = rodar("gerar", "--pasta", str(pasta), *base_arg, *config_vendas_arg)
+    assert r.exit_code == 2 and "CSV" in r.output
+    assert not pasta.exists() or not list(pasta.glob("*.pdf"))
+
+
+def test_gerar_deixa_de_fora_o_lote_que_voltou_para_a_venda(
+    tmp_path, base_arg, config_vendas_arg, portal, monkeypatch
+):
+    preparar_apto(tmp_path, base_arg, config_vendas_arg)
+    planilha_vendas(monkeypatch, "Status,Quadra,Lote\nRESERVADO,A,1\n")
+    pasta = tmp_path / "remessas"
+    r = rodar("gerar", "--pasta", str(pasta), *base_arg, *config_vendas_arg)
+    assert r.exit_code == 0 and "nenhum lote apto" in r.output.lower()
+    assert not pasta.exists() or not list(pasta.glob("*.pdf"))
+
+
+# --- cancelar remessa ---------------------------------------------------------------------------------
+
+
+def test_cancelar_remessa_pede_confirmacao_e_libera_os_lotes(tmp_path, base_arg, config_arg, portal):
+    preparar_apto(tmp_path, base_arg, config_arg)
+    pasta = tmp_path / "remessas"
+    rodar("gerar", "--pasta", str(pasta), *base_arg, *config_arg)
+    r = runner.invoke(
+        cli.app, ["--sem-banner", "titularidade", "cancelar", "-r", "1", "--pasta", str(pasta), *base_arg],
+        input="n\n",
+    )
+    assert r.exit_code != 0 and (pasta / "remessa-1.pdf").exists()  # não confirmou: nada muda
+    r = rodar("cancelar", "-r", "1", "--sim", "--pasta", str(pasta), *base_arg)
+    assert r.exit_code == 0, r.output
+    assert "cancelada" in r.output and not (pasta / "remessa-1.pdf").exists()
+    assert len(list(pasta.glob("remessa-1-cancelada-*.pdf"))) == 1
+    r = rodar("gerar", "--pasta", str(pasta), *base_arg, *config_arg)
+    assert r.exit_code == 0 and "remessa 1" in r.output  # o lote voltou a entrar
+
+
+def test_cancelar_remessa_inexistente_e_uso_incorreto(tmp_path, base_arg):
+    migrar_antes(tmp_path, base_arg)
+    r = rodar("cancelar", "-r", "5", "--sim", *base_arg)
+    assert r.exit_code == 2 and "não existe" in r.output

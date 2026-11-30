@@ -16,13 +16,13 @@ from urllib.parse import parse_qs, urlparse
 from pref_scraper.cli_comum import pasta_temporaria
 from pref_scraper.documentos import DOCUMENTOS, selecionar
 from pref_scraper.painel import operacoes
-from pref_scraper.painel.dados import estado_vazio, montar_estado
+from pref_scraper.painel.dados import _iso, estado_vazio, montar_estado
 from pref_scraper.painel.tarefas import Tarefas
 from pref_scraper.painel.uploads import EnvioInvalidoError, Envios
 from pref_scraper.planilha import PlanilhaError, ler_colunas, ler_inscricoes
 from pref_scraper.relatorio import gravar_resultados_csv
 from pref_scraper.titularidade.base import Base
-from pref_scraper.titularidade.configuracao import Empresa
+from pref_scraper.titularidade.configuracao import Empresa, Vendas
 from pref_scraper.titularidade.importacao import importar_contratos
 from pref_scraper.titularidade.lotes import normalizar_codigo_lote
 from pref_scraper.titularidade.migracao import EMPREENDIMENTO_PADRAO
@@ -32,11 +32,13 @@ from pref_scraper.titularidade.requerimento_pdf import gerar_modelo
 from pref_scraper.titularidade.servico import (
     LIMITE_DIAS_DADOS_ANTIGOS,
     Servico,
+    cancelar_remessa,
     registrar_envio,
 )
 from pref_scraper.titularidade.servico import (
     EnvioInvalidoError as EntregaInvalidaError,
 )
+from pref_scraper.titularidade.vendas import VendasError, buscar_csv
 
 PAGINA = Path(__file__).with_name("pagina.html")
 HOSTS_PERMITIDOS = {"127.0.0.1", "localhost"}
@@ -92,6 +94,8 @@ class Painel:
         pasta_saida=None,
         config_erro: str = "",
         admin: bool = False,
+        vendas: Vendas | None = None,
+        buscar_vendas=buscar_csv,
     ):
         self.caminho_base = Path(caminho_base)
         self.empresa = empresa
@@ -102,6 +106,8 @@ class Painel:
         self.visivel = visivel
         self.config_erro = config_erro
         self.admin = admin  # só o administrador mexe nos dados (importar, migrar, correções)
+        self.vendas = vendas  # planilha de lotes à venda (spec 005); None: regra desligada
+        self.buscar_vendas = buscar_vendas
         self._agora = agora
         self.tarefas = Tarefas()
         self.envios = Envios()
@@ -133,7 +139,18 @@ class Painel:
         estado["empresa_configurada"] = self.empresa is not None
         estado["config_erro"] = self.config_erro
         estado["admin"] = self.admin
+        estado["vendas"] = self._estado_vendas()
         return estado
+
+    def _estado_vendas(self) -> dict:
+        atualizada = None
+        if self.vendas is not None and self.caminho_base.exists():
+            base = Base.abrir(self.caminho_base)
+            try:
+                atualizada = base.vendas_atualizadas_em()
+            finally:
+                base.fechar()
+        return {"configurada": self.vendas is not None, "atualizada_em": _iso(atualizada)}
 
     def relatorio_xlsx(self) -> bytes:
         base, servico = self._abrir()
@@ -405,6 +422,26 @@ class Painel:
 
         return self._iniciar("verificar", trabalho)
 
+    def atualizar_vendas(self) -> dict:
+        """Lê a planilha de vendas (uma chamada rápida) e marca os lotes à venda."""
+        if self.vendas is None:
+            raise ErroPedido(
+                422, "A planilha de vendas não está configurada (seção [vendas] do titularidade.toml)."
+            )
+        if self.empresa is None:
+            raise ErroPedido(
+                422, f"Faltam os dados da empresa (titularidade.toml). {self.config_erro}".strip()
+            )
+        self._exigir_lotes()
+        base, servico = self._abrir()
+        try:
+            r = servico.atualizar_vendas(self.vendas, self.buscar_vendas)
+        except VendasError as e:
+            raise ErroPedido(422, str(e)) from None
+        finally:
+            base.fechar()
+        return {"a_venda": r.a_venda, "com_contrato": r.com_contrato}
+
     def gerar(self, aceitar_dados_antigos: bool) -> dict:
         if self.empresa is None:
             motivo = f" {self.config_erro}" if self.config_erro else ""
@@ -425,6 +462,8 @@ class Painel:
                 f"Os contratos foram importados há {dias} dias (dados antigos). "
                 "Confirme para gerar mesmo assim.",
             )
+        if self.vendas is not None:  # lote que voltou para a venda não entra; sem a planilha, não gera
+            self.atualizar_vendas()
 
         def trabalho(progresso):
             base, servico = self._abrir()
@@ -453,6 +492,18 @@ class Painel:
                 base.fechar()
 
         return self._iniciar("gerar", trabalho)
+
+    def cancelar_remessa(self, remessa) -> dict:
+        if isinstance(remessa, bool) or not isinstance(remessa, int):
+            raise ErroPedido(422, "Informe o número da remessa.")
+        base = Base.abrir(self.caminho_base)
+        try:
+            pdf = cancelar_remessa(base, remessa, self.pasta_remessas, self._agora())
+        except EntregaInvalidaError as e:
+            raise ErroPedido(422, str(e)) from None
+        finally:
+            base.fechar()
+        return {"pdf": pdf.name if pdf else None}
 
     def registrar_entrega(self, remessa, data, exceto) -> dict:
         if isinstance(remessa, bool) or not isinstance(remessa, int):
@@ -570,7 +621,9 @@ class Manipulador(BaseHTTPRequestHandler):
         p = self.painel
         return {
             "/api/verificar": lambda c: p.verificar(c.get("limite")),
+            "/api/vendas": lambda c: p.atualizar_vendas(),
             "/api/gerar": lambda c: p.gerar(bool(c.get("aceitar_dados_antigos"))),
+            "/api/cancelar": lambda c: p.cancelar_remessa(c.get("remessa")),
             "/api/enviado": lambda c: p.registrar_entrega(c.get("remessa"), c.get("data"), c.get("exceto")),
             "/api/imovel": lambda c: p.consultar_imovel(c.get("inscricao")),
             "/api/documentos": lambda c: p.baixar_documentos(c.get("inscricao"), c.get("documentos")),

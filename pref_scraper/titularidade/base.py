@@ -193,6 +193,32 @@ class Base:
         )
         return [LoteCadastro(*r) for r in linhas]
 
+    # --- lotes à venda (planilha de vendas, spec 005) -------------------------------------------------
+
+    def substituir_vendas(self, empreendimento: str, vendas: dict[str, str], agora: datetime):
+        """Troca, numa transação, a lista de lotes à venda (código -> LIVRE|RESERVADO)."""
+        with self._con:
+            self._con.execute("DELETE FROM venda_lote")
+            self._con.executemany(
+                "INSERT INTO venda_lote (empreendimento, lote, status) VALUES (?, ?, ?)",
+                [(empreendimento, lote, status) for lote, status in vendas.items()],
+            )
+            self._con.execute(
+                "INSERT INTO meta (chave, valor) VALUES ('vendas_atualizadas_em', ?) "
+                "ON CONFLICT (chave) DO UPDATE SET valor = excluded.valor",
+                (agora.isoformat(),),
+            )
+
+    def lote_a_venda(self, empreendimento: str, lote: str) -> bool:
+        r = self._con.execute(
+            "SELECT 1 FROM venda_lote WHERE empreendimento = ? AND lote = ?", (empreendimento, lote)
+        ).fetchone()
+        return r is not None
+
+    def vendas_atualizadas_em(self) -> datetime | None:
+        r = self._con.execute("SELECT valor FROM meta WHERE chave = 'vendas_atualizadas_em'").fetchone()
+        return datetime.fromisoformat(r[0]) if r else None
+
     def tem_remessas(self) -> bool:
         return self._con.execute("SELECT COUNT(*) FROM remessa").fetchone()[0] > 0
 
