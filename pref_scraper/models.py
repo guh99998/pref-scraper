@@ -19,3 +19,4 @@ class InformacoesImovel:
     lote: str
     nome_proprietario: str
     existe_debito: bool
+    doc_proprietario: str = ""

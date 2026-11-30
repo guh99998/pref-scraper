@@ -109,6 +109,7 @@ class ScraperService:
             lote=dados.lote,
             nome_proprietario=dados.nome_proprietario,
             existe_debito=existe_debito,
+            doc_proprietario=dados.doc_proprietario,
         )
 
     def gerar(self, documento: Documento) -> Path:
