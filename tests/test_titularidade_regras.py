@@ -72,6 +72,28 @@ def test_mesmo_titular_sem_documento_usa_nome_normalizado():
     assert mesmo_titular(Titular("JOSÉ Silva", ""), Titular("jose  silva", "11144477735"))
 
 
+def test_mesmo_titular_portal_com_cpf_colado_no_nome():
+    portal = Titular("ANA MARIA SOUZA 11144477735", "")
+    assert mesmo_titular(portal, Titular("Ana Maria Souza", ""))
+    assert mesmo_titular(portal, Titular("Ana Maria Souza", "111.444.777-35"))
+
+
+def test_mesmo_titular_portal_com_cpf_formatado_e_nome_com_acento():
+    assert mesmo_titular(Titular("FULANO FRANCA 111.444.777-35", ""), Titular("Fulano França", ""))
+
+
+def test_mesmo_titular_portal_com_cnpj_colado_no_nome():
+    assert mesmo_titular(Titular("EMPRESA EXEMPLO LTDA 11.222.333/0001-81", ""), EMPRESA)
+
+
+def test_mesmo_titular_cpf_colado_de_outra_pessoa_nao_casa():
+    assert not mesmo_titular(Titular("ANA MARIA SOUZA 52998224725", ""), Titular("Ana Maria Souza", "11144477735"))
+
+
+def test_mesmo_titular_nome_diferente_com_cpf_colado_nao_casa():
+    assert not mesmo_titular(Titular("JOAQUIM PEREIRA 11144477735", ""), Titular("Joao Pereira", ""))
+
+
 def test_titular_sem_nome_nem_documento_nao_casa():
     assert not mesmo_titular(Titular("", ""), Titular("", ""))
 

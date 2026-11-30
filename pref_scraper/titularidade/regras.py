@@ -81,8 +81,22 @@ def _digitos(texto: str | None) -> str:
     return re.sub(r"\D", "", texto or "")
 
 
+_DOC_NO_FIM_DO_NOME = re.compile(
+    r"\s+(\d{3}\.?\d{3}\.?\d{3}-?\d{2}|\d{2}\.?\d{3}\.?\d{3}/?\d{4}-?\d{2})\s*$"
+)
+
+
+def _separar_doc_do_nome(titular: Titular) -> Titular:
+    """O portal costuma gravar o CPF/CNPJ colado no fim do nome; separa os dois."""
+    achado = _DOC_NO_FIM_DO_NOME.search(titular.nome or "")
+    if not achado:
+        return titular
+    return Titular(titular.nome[: achado.start()], titular.doc or achado.group(1))
+
+
 def mesmo_titular(a: Titular, b: Titular) -> bool:
-    """CPF/CNPJ quando os dois têm; senão, o nome normalizado."""
+    """CPF/CNPJ quando os dois têm (inclusive o colado no nome); senão, o nome normalizado."""
+    a, b = _separar_doc_do_nome(a), _separar_doc_do_nome(b)
     doc_a, doc_b = _digitos(a.doc), _digitos(b.doc)
     if doc_a and doc_b:
         return doc_a == doc_b
