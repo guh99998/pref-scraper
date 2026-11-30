@@ -234,7 +234,13 @@ def _aplicar_correcoes(base: Base, contratos: list[ContratoLinha], todos: list[C
             corrigidos.append(c)
         elif c.lotes == [corr.lote]:
             corrigidos.append(c)
-            avisos.append(Divergencia("correção desnecessária", corr.lote, f"o sistema já exporta o contrato {c.numero} no lote certo: pode remover a correção"))
+            avisos.append(
+                Divergencia(
+                    "correção desnecessária",
+                    corr.lote,
+                    f"o sistema já exporta o contrato {c.numero} no lote certo: pode remover a correção",
+                )
+            )
         else:
             corrigidos.append(replace(c, lotes=[corr.lote], legivel=True))
             aplicadas += 1

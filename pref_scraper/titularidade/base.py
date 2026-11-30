@@ -240,7 +240,9 @@ class Base:
                 "INSERT OR REPLACE INTO correcao_contrato VALUES (?, ?, ?, ?)",
                 (contrato, lote, motivo, agora.isoformat()),
             )
-            atual = self._con.execute("SELECT empreendimento FROM contrato WHERE numero = ?", (contrato,)).fetchone()
+            atual = self._con.execute(
+                "SELECT empreendimento FROM contrato WHERE numero = ?", (contrato,)
+            ).fetchone()
             if atual:
                 self._con.execute("DELETE FROM contrato_lote WHERE numero = ?", (contrato,))
                 self._con.execute("INSERT INTO contrato_lote VALUES (?, ?, ?)", (contrato, atual[0], lote))
@@ -249,7 +251,10 @@ class Base:
     def remover_correcao(self, contrato: str) -> bool:
         """Remove a correção; o contrato volta ao lote do sistema na próxima importação."""
         with self._con:
-            return self._con.execute("DELETE FROM correcao_contrato WHERE contrato = ?", (contrato,)).rowcount > 0
+            return (
+                self._con.execute("DELETE FROM correcao_contrato WHERE contrato = ?", (contrato,)).rowcount
+                > 0
+            )
 
     def correcoes(self) -> list[CorrecaoRegistro]:
         linhas = self._con.execute(
@@ -410,7 +415,9 @@ class Base:
             self._con.execute("DELETE FROM remessa WHERE id = ? AND entregue_em IS NULL", (remessa,))
 
     def remessa(self, remessa: int) -> RemessaRegistro | None:
-        r = self._con.execute("SELECT id, criada_em, entregue_em FROM remessa WHERE id = ?", (remessa,)).fetchone()
+        r = self._con.execute(
+            "SELECT id, criada_em, entregue_em FROM remessa WHERE id = ?", (remessa,)
+        ).fetchone()
         if r is None:
             return None
         return RemessaRegistro(r[0], datetime.fromisoformat(r[1]), date.fromisoformat(r[2]) if r[2] else None)
@@ -502,6 +509,7 @@ class Base:
         ).fetchone()
         if r is None:
             return None
-        cliente = json.loads(r[1]).get("cliente")
+        dados = json.loads(r[1])
+        cliente = dados.get("cliente")
         titular = Titular(cliente["nome"], cliente.get("doc", "")) if cliente else None
-        return Envio(date.fromisoformat(r[0]), titular)
+        return Envio(date.fromisoformat(r[0]), titular, dados.get("tipo", "troca"))

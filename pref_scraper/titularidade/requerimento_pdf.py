@@ -17,7 +17,7 @@ from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer, 
 
 from pref_scraper.titularidade.base import LoteCadastro
 from pref_scraper.titularidade.configuracao import Empresa
-from pref_scraper.titularidade.regras import Contrato
+from pref_scraper.titularidade.regras import Contrato, Titular
 
 MESES = [
     "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
@@ -38,13 +38,25 @@ class DadosRequerimento:
     endereco: str
     telefone: str
     data: date
+    tipo: str = "troca"  # "troca" (para o cliente) ou "retorno" (remove o titular e volta para a empresa)
+    remover_nome: str = ""  # retorno: titular que sai (nome e documento como estão no portal)
+    remover_doc: str = ""
 
     def como_dict(self) -> dict:
-        return {
+        base = {
             "lote": self.lote,
             "inscricao": self.inscricao,
             "matricula": self.matricula,
             "data": self.data.isoformat(),
+        }
+        if self.tipo == "retorno":
+            return {
+                **base,
+                "tipo": "retorno",
+                "removido": {"nome": self.remover_nome, "doc": self.remover_doc},
+            }
+        return {
+            **base,
             "cliente": {
                 "nome": self.nome,
                 "doc": self.doc,
@@ -56,6 +68,12 @@ class DadosRequerimento:
 
     @classmethod
     def de_dict(cls, d: dict) -> "DadosRequerimento":
+        if d.get("tipo") == "retorno":
+            r = d["removido"]
+            return cls(
+                d["lote"], d["inscricao"], d["matricula"], "", "", "", "", "", date.fromisoformat(d["data"]),
+                tipo="retorno", remover_nome=r["nome"], remover_doc=r["doc"],
+            )  # fmt: skip
         c = d["cliente"]
         return cls(
             d["lote"], d["inscricao"], d["matricula"], c["nome"], c["doc"], c["rg"], c["endereco"],
@@ -76,6 +94,14 @@ def montar_dados(lote: LoteCadastro, contrato: Contrato, hoje: date) -> DadosReq
         telefone=c.telefone or "",
         data=hoje,
     )
+
+
+def montar_dados_retorno(lote: LoteCadastro, removido: Titular, hoje: date) -> DadosRequerimento:
+    """Distrato: pede à prefeitura que tire o titular atual e devolva o IPTU à empresa."""
+    return DadosRequerimento(
+        lote.lote, lote.inscricao, lote.matricula, "", "", "", "", "", hoje,
+        tipo="retorno", remover_nome=removido.nome, remover_doc=removido.doc,
+    )  # fmt: skip
 
 
 def data_por_extenso(dia: date, cidade: str) -> str:
@@ -130,15 +156,10 @@ def _grade(dados: list[list], larguras: list[float]) -> Table:
     return tabela
 
 
-def _requerimento(d: DadosRequerimento, empresa: Empresa, e: dict[str, ParagraphStyle], largura: float) -> list:
-    cabecalho = (
-        f"Eu {empresa.razao_social}, inscrita no Cadastro Nacional de Pessoa Jurídica sob o nº {empresa.cnpj}, "
-        f"com endereço localizado à {empresa.endereco}, no município de {empresa.cidade}, estado de Minas "
-        "Gerais, venho por meio do presente requerer que seja alterada a titularidade do imóvel descrito abaixo:"
-    )
+def _bloco_imovel(d: DadosRequerimento, e: dict[str, ParagraphStyle], largura: float) -> Table:
     quadra, numero = d.lote[0], d.lote[1:]
     meia = largura / 2
-    imovel = _grade(
+    return _grade(
         [
             [_p("QUADRA", e["centro"]), _p("LOTE", e["centro"])],
             [_p(quadra, e["centro"]), _p(numero, e["centro"])],
@@ -147,40 +168,74 @@ def _requerimento(d: DadosRequerimento, empresa: Empresa, e: dict[str, Paragraph
         ],
         [meia, meia],
     )
-    campos = [
-        ("NOME", d.nome), ("CPF/CNPJ", d.doc), ("RG", d.rg), ("ENDEREÇO", d.endereco), ("TELEFONE", d.telefone),
-    ]  # fmt: skip
-    responsavel = _grade(
+
+
+def _bloco_pessoa(campos: list[tuple[str, str]], e: dict[str, ParagraphStyle], largura: float) -> Table:
+    return _grade(
         [[_p(r, e["rotulo"]), _p(v, e["valor"])] for r, v in campos], [0.2 * largura, 0.8 * largura]
     )
-    declaracao = [
-        "Estando ciente de que a propriedade efetiva do imóvel está em meu nome, sendo transferida a "
-        "responsabilidade para o Compromissário Comprador apenas após o recolhimento do ITBI e posterior "
-        "escritura.",
-        "Declaro, outrossim, que este imóvel se encontra sem dívidas de IPTU até a presente data e que a "
-        "partir da presente data, o IPTU será de integral responsabilidade do Compromissário Comprador.",
-        f"A {empresa.nome_curto}, na qualidade de Vendedora autoriza a troca de titularidade, conforme "
-        "contrato de compra e venda celebrado entre as partes, que está arquivado em nossa sede e poderá ser "
-        "requerido em época oportuna caso seja necessário.",
-    ]
-    return [
-        _p("REQUERIMENTO PARA ALTERAÇÃO DE TITULARIDADE DO IMÓVEL PARA FINS DE IPTU", e["titulo"]),
-        Spacer(1, 14),
-        _p(cabecalho, e["texto"]),
-        Spacer(1, 10),
-        imovel,
-        Spacer(1, 12),
-        _p("e que o IPTU seja enviado para o endereço indicado e para a responsabilidade de:", e["rotulo"]),
-        Spacer(1, 8),
-        responsavel,
-        Spacer(1, 16),
-        *[item for texto in declaracao for item in (_p(texto, e["texto"]), Spacer(1, 10))],
+
+
+def _requerimento(
+    d: DadosRequerimento, empresa: Empresa, e: dict[str, ParagraphStyle], largura: float
+) -> list:
+    qualificacao = (
+        f"Eu {empresa.razao_social}, inscrita no Cadastro Nacional de Pessoa Jurídica sob o nº {empresa.cnpj}, "
+        f"com endereço localizado à {empresa.endereco}, no município de {empresa.cidade}, estado de Minas "
+        "Gerais, venho por meio do presente requerer que seja "
+    )
+    assinatura = [
         Spacer(1, 10),
         _p(data_por_extenso(d.data, empresa.cidade), e["centro"]),
         Spacer(1, 48),
         _p("_" * 48, e["centro"]),
         _p(empresa.razao_social, e["centro"]),
         _p(f"Sócia: {empresa.representante}", e["centro"]),
+    ]
+    if d.tipo == "retorno":
+        cabecalho = (
+            qualificacao
+            + "removido o titular atual do imóvel descrito abaixo, retornando a titularidade para "
+            "fins de IPTU ao nome da requerente:"
+        )
+        rotulo = "Titular a ser removido:"
+        pessoa = _bloco_pessoa([("NOME", d.remover_nome), ("CPF/CNPJ", d.remover_doc)], e, largura)
+        declaracao = [
+            "Declaro que o contrato de compra e venda que originou a titularidade acima foi rescindido e que o "
+            f"imóvel retornou à posse e à propriedade da {empresa.nome_curto}.",
+            "Declaro, outrossim, que este imóvel se encontra sem dívidas de IPTU até a presente data e que, a "
+            f"partir da presente data, o IPTU é de integral responsabilidade da {empresa.nome_curto}.",
+        ]
+    else:
+        cabecalho = qualificacao + "alterada a titularidade do imóvel descrito abaixo:"
+        rotulo = "e que o IPTU seja enviado para o endereço indicado e para a responsabilidade de:"
+        campos = [
+            ("NOME", d.nome), ("CPF/CNPJ", d.doc), ("RG", d.rg), ("ENDEREÇO", d.endereco), ("TELEFONE", d.telefone),
+        ]  # fmt: skip
+        pessoa = _bloco_pessoa(campos, e, largura)
+        declaracao = [
+            "Estando ciente de que a propriedade efetiva do imóvel está em meu nome, sendo transferida a "
+            "responsabilidade para o Compromissário Comprador apenas após o recolhimento do ITBI e posterior "
+            "escritura.",
+            "Declaro, outrossim, que este imóvel se encontra sem dívidas de IPTU até a presente data e que a "
+            "partir da presente data, o IPTU será de integral responsabilidade do Compromissário Comprador.",
+            f"A {empresa.nome_curto}, na qualidade de Vendedora autoriza a troca de titularidade, conforme "
+            "contrato de compra e venda celebrado entre as partes, que está arquivado em nossa sede e poderá ser "
+            "requerido em época oportuna caso seja necessário.",
+        ]
+    return [
+        _p("REQUERIMENTO PARA ALTERAÇÃO DE TITULARIDADE DO IMÓVEL PARA FINS DE IPTU", e["titulo"]),
+        Spacer(1, 14),
+        _p(cabecalho, e["texto"]),
+        Spacer(1, 10),
+        _bloco_imovel(d, e, largura),
+        Spacer(1, 12),
+        _p(rotulo, e["rotulo"]),
+        Spacer(1, 8),
+        pessoa,
+        Spacer(1, 16),
+        *[item for texto in declaracao for item in (_p(texto, e["texto"]), Spacer(1, 10))],
+        *assinatura,
     ]
 
 
@@ -212,11 +267,16 @@ def gerar_pdf(requerimentos: list[DadosRequerimento], empresa: Empresa, destino)
     return destino
 
 
-__all__ = ["DadosRequerimento", "data_por_extenso", "gerar_pdf", "montar_dados"]
+__all__ = ["DadosRequerimento", "data_por_extenso", "gerar_pdf", "montar_dados", "montar_dados_retorno"]
 
 
 EMPRESA_EXEMPLO = Empresa(
-    "Empresa Exemplo Ltda", "Exemplo", "11.222.333/0001-81", "Rua Exemplo, 100, Centro", "Monte Sião", "Maria Exemplo"
+    "Empresa Exemplo Ltda",
+    "Exemplo",
+    "11.222.333/0001-81",
+    "Rua Exemplo, 100, Centro",
+    "Monte Sião",
+    "Maria Exemplo",
 )
 
 

@@ -5,6 +5,7 @@ import pytest
 
 from pref_scraper.titularidade.base import Base, ContratoLinha, LoteCadastro, ParceiroLinha
 from pref_scraper.titularidade.configuracao import Empresa
+from pref_scraper.titularidade.regras import Titular
 from pref_scraper.titularidade.relatorio import gravar_relatorio, montar_linhas
 from pref_scraper.titularidade.servico import Servico
 
@@ -52,7 +53,11 @@ def por_lote(linhas):
 def test_uma_linha_por_lote_com_a_situacao(servico):
     linhas = por_lote(montar_linhas(servico, HOJE))
     assert {k: v.situacao for k, v in linhas.items()} == {
-        "A01": "apto", "A02": "aguardando", "A03": "revisão", "A04": "disponível", "A05": "não verificado",
+        "A01": "apto",
+        "A02": "aguardando",
+        "A03": "revisão",
+        "A04": "disponível",
+        "A05": "não verificado",
     }
 
 
@@ -94,3 +99,15 @@ def test_aba_so_existe_se_houver_lotes_na_situacao(servico, tmp_path):
     linhas = [x for x in montar_linhas(servico, HOJE) if x.situacao == "apto"]
     gravar_relatorio(linhas, destino, HOJE)
     assert openpyxl.load_workbook(destino).sheetnames == ["Resumo", "Apto"]
+
+
+def test_retorno_tem_linha_motivo_e_aba(servico, tmp_path):
+    # A04 não tem contrato; o portal mostra um ex-comprador como dono do IPTU
+    servico.base.registrar_consulta(INS["A04"], AGORA, Titular("Marcelo Exemplo", "222.555.888-96"), False)
+    linhas = por_lote(montar_linhas(servico, HOJE))
+    assert linhas["A04"].situacao == "retorno"
+    assert "distrato" in linhas["A04"].motivos and "Marcelo Exemplo" in linhas["A04"].motivos
+    destino = gravar_relatorio(list(linhas.values()), tmp_path / "c.xlsx", HOJE)
+    wb = openpyxl.load_workbook(destino)
+    assert "Retorno" in wb.sheetnames
+    assert ["retorno", 1] in [list(r) for r in wb["Resumo"].iter_rows(values_only=True)]

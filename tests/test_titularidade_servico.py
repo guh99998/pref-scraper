@@ -310,9 +310,7 @@ def test_lote_excluido_do_enviado_volta_a_poder_entrar_em_nova_remessa(servico, 
 
 def test_exceto_ambiguo_entre_empreendimentos_e_erro(servico, base, tmp_path):
     base.salvar_lotes([LoteCadastro("0002000000000011", "Outro Loteamento", "A01")])
-    rem = base.criar_remessa_com_requerimentos(
-        AGORA, [(INS["A01"], {}), ("0002000000000011", {})]
-    )
+    rem = base.criar_remessa_com_requerimentos(AGORA, [(INS["A01"], {}), ("0002000000000011", {})])
     with pytest.raises(EnvioInvalidoError, match="ambígu"):
         servico.registrar_envio(rem, HOJE, exceto=["A01"])
     assert base.remessa(rem).entregue_em is None
@@ -342,3 +340,47 @@ def test_enviado_com_data_anterior_a_geracao_e_recusado(servico, base, tmp_path)
     remessa = _gerar_remessa(servico, tmp_path)
     with pytest.raises(EnvioInvalidoError, match="anterior"):
         servico.registrar_envio(remessa, date(2026, 11, 1), hoje=HOJE)
+
+
+# --- retorno à empresa (distrato) ------------------------------------------------------------------
+
+EX_COMPRADOR = ("MARCELO EXEMPLO", "222.555.888-96")
+
+
+def test_lote_sem_contrato_em_nome_de_terceiro_e_retorno(servico, base):
+    servico.verificar(portal_com(A03=info(*EX_COMPRADOR)))
+    assert servico.classificar_lote(_lote(base, "A03"), HOJE).situacao is Situacao.RETORNO
+
+
+def test_gerar_inclui_retorno_com_o_titular_removido(servico, base, tmp_path):
+    portal = portal_com(A03=info(*EX_COMPRADOR))
+    servico.verificar(portal)
+    r = servico.gerar(portal_com(A03=info(*EX_COMPRADOR)), tmp_path, HOJE)
+    assert [x.lote for x in r.incluidos] == ["A01", "A02", "A03"]
+    itens = dict(base.requerimentos_da_remessa(r.remessa))
+    assert itens[INS["A03"]]["tipo"] == "retorno"
+    assert itens[INS["A03"]]["removido"] == {"nome": "MARCELO EXEMPLO", "doc": "222.555.888-96"}
+    assert "cliente" in itens[INS["A01"]]  # os outros seguem sendo troca
+
+
+def test_gerar_retorno_que_ficou_com_divida_na_reconsulta_fica_de_fora(servico, base, tmp_path):
+    servico.verificar(portal_com(A03=info(*EX_COMPRADOR)))
+    r = servico.gerar(portal_com(A03=info(*EX_COMPRADOR, debito=True)), tmp_path, HOJE)
+    assert [x.lote for x in r.incluidos] == ["A01", "A02"]
+    assert [(lote.lote, c.situacao) for lote, c in r.excluidos] == [("A03", Situacao.REVISAO)]
+
+
+def test_gerar_nao_inclui_possivel_cessao(servico, base, tmp_path):
+    portal = portal_com(A01=info("OUTRA PESSOA", "529.982.247-25"))
+    servico.verificar(portal)
+    r = servico.gerar(portal_com(A01=info("OUTRA PESSOA", "529.982.247-25")), tmp_path, HOJE)
+    assert [x.lote for x in r.incluidos] == ["A02"]
+
+
+def test_retorno_entregue_aguarda_e_fecha_quando_o_portal_volta_para_a_empresa(servico, base, tmp_path):
+    servico.verificar(portal_com(A03=info(*EX_COMPRADOR)))
+    r = servico.gerar(portal_com(A03=info(*EX_COMPRADOR)), tmp_path, HOJE)
+    servico.registrar_envio(r.remessa, date(2026, 11, 4), hoje=HOJE)
+    assert servico.classificar_lote(_lote(base, "A03"), HOJE).situacao is Situacao.AGUARDANDO
+    base.registrar_consulta(INS["A03"], AGORA, EMPRESA.titular, False)
+    assert servico.classificar_lote(_lote(base, "A03"), HOJE).situacao is Situacao.DISPONIVEL

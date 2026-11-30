@@ -10,9 +10,13 @@ from pref_scraper.cli_comum import descrever
 from pref_scraper.titularidade.base import Base, LoteCadastro
 from pref_scraper.titularidade.configuracao import Empresa
 from pref_scraper.titularidade.regras import Classificacao, Situacao, Titular, classificar
-from pref_scraper.titularidade.requerimento_pdf import gerar_pdf, montar_dados
+from pref_scraper.titularidade.requerimento_pdf import gerar_pdf, montar_dados, montar_dados_retorno
 
 LIMITE_DIAS_DADOS_ANTIGOS = 7
+
+
+# situações que entram na remessa: troca para o cliente (apto) e retorno à empresa (distrato)
+EMITE_REQUERIMENTO = {Situacao.APTO, Situacao.RETORNO}
 
 
 class DadosAntigosError(Exception):
@@ -142,7 +146,7 @@ class Servico:
         pendentes = self.base.lotes_em_remessa_pendente()
         candidatos = []
         for lote in self.base.lotes():
-            if self.classificar_lote(lote, hoje).situacao is not Situacao.APTO:
+            if self.classificar_lote(lote, hoje).situacao not in EMITE_REQUERIMENTO:
                 continue
             if lote.inscricao in pendentes:  # evita requerimento duplicado enquanto o 'enviado' não vem
                 resultado.em_remessa.append((lote, pendentes[lote.inscricao]))
@@ -156,7 +160,7 @@ class Servico:
                 resultado.erros.append((lote, detalhe))
                 continue
             situacao = self.classificar_lote(lote, hoje)
-            if situacao.situacao is Situacao.APTO:
+            if situacao.situacao in EMITE_REQUERIMENTO:
                 resultado.incluidos.append(lote)
             else:
                 resultado.excluidos.append((lote, situacao))
@@ -165,8 +169,14 @@ class Servico:
 
         dados = []
         for lote in resultado.incluidos:
-            (contrato,) = self.base.contratos_do_lote(lote.empreendimento, lote.lote)  # apto: um só contrato
-            dados.append(montar_dados(lote, contrato, hoje))
+            if self.classificar_lote(lote, hoje).situacao is Situacao.RETORNO:
+                dono = self.base.ultima_consulta_valida(lote.inscricao).proprietario  # a consulta de agora
+                dados.append(montar_dados_retorno(lote, dono, hoje))
+            else:
+                (contrato,) = self.base.contratos_do_lote(
+                    lote.empreendimento, lote.lote
+                )  # apto: um só contrato
+                dados.append(montar_dados(lote, contrato, hoje))
 
         pasta = Path(pasta)
         pasta.mkdir(parents=True, exist_ok=True)

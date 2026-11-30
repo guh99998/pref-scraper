@@ -164,6 +164,21 @@ def test_envio_legado_nao_tem_cliente(base):
     assert base.envio_do_lote("I1").cliente is None
 
 
+def test_envio_comum_e_de_troca(base):
+    r = base.criar_remessa(AGORA)
+    base.registrar_requerimento(r, "I1", {"cliente": {"nome": "Ana", "doc": "1"}})
+    base.registrar_entrega(r, date(2026, 11, 5))
+    assert base.envio_do_lote("I1").tipo == "troca"
+
+
+def test_envio_de_retorno_traz_o_tipo_e_nao_tem_cliente(base):
+    r = base.criar_remessa(AGORA)
+    base.registrar_requerimento(r, "I1", {"tipo": "retorno", "removido": {"nome": "Marcelo", "doc": "2"}})
+    base.registrar_entrega(r, date(2026, 11, 5))
+    envio = base.envio_do_lote("I1")
+    assert envio.tipo == "retorno" and envio.cliente is None
+
+
 def test_reimportar_nao_apaga_envios_nem_consultas(base):
     base.substituir_contratos([parceiro()], [contrato()], "a.xlsx", AGORA)
     base.registrar_consulta("I1", AGORA, Titular("E", ""), False)

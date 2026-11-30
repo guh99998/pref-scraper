@@ -126,9 +126,55 @@ def test_3_dono_terceiro_e_revisao_com_os_dois_nomes():
     assert "Outra Pessoa" in texto and "Ana Maria Souza" in texto
 
 
-def test_3_dono_terceiro_sem_contrato_tambem_e_revisao():
-    r = cls(consulta=consulta(Titular("Outra Pessoa", "52998224725")), contratos=[])
+OUTRA = Titular("Outra Pessoa", "52998224725")
+
+
+def test_3_dono_terceiro_com_contrato_ativo_e_possivel_cessao():
+    r = cls(consulta=consulta(OUTRA))
     assert r.situacao is Situacao.REVISAO
+    assert "possível cessão" in " ".join(r.motivos)
+
+
+def test_3_dono_terceiro_sem_contrato_e_sem_divida_e_retorno():
+    r = cls(consulta=consulta(OUTRA), contratos=[])
+    assert r.situacao is Situacao.RETORNO
+    assert r.motivos == ["distrato: IPTU em nome de 'Outra Pessoa'"]
+
+
+def test_3_dono_terceiro_sem_contrato_e_com_divida_e_revisao():
+    r = cls(consulta=consulta(OUTRA, vencida=True), contratos=[])
+    assert r.situacao is Situacao.REVISAO
+    assert r.motivos == ["distrato com dívida: IPTU em nome de 'Outra Pessoa'"]
+
+
+def test_3_retorno_ignora_envio_antigo_de_troca():
+    r = cls(consulta=consulta(OUTRA), contratos=[], envio=Envio(date(2026, 3, 13), None))
+    assert r.situacao is Situacao.RETORNO
+
+
+def test_3_retorno_ja_entregue_e_terceiro_ainda_no_portal_aguarda():
+    envio = Envio(date(2026, 10, 25), None, tipo="retorno")
+    r = cls(consulta=consulta(OUTRA), contratos=[], envio=envio)
+    assert r.situacao is Situacao.AGUARDANDO
+    assert r.dias_desde_envio == 10
+    assert not r.alerta_divida
+
+
+def test_3_retorno_entregue_com_divida_aguarda_com_alerta():
+    envio = Envio(date(2026, 10, 25), None, tipo="retorno")
+    r = cls(consulta=consulta(OUTRA, vencida=True), contratos=[], envio=envio)
+    assert r.situacao is Situacao.AGUARDANDO
+    assert r.alerta_divida
+
+
+def test_3_retorno_concluido_quando_portal_mostra_a_empresa_sem_contrato():
+    envio = Envio(date(2026, 10, 25), None, tipo="retorno")
+    assert cls(contratos=[], envio=envio).situacao is Situacao.DISPONIVEL
+
+
+def test_envio_de_retorno_nao_conta_como_envio_para_o_novo_comprador():
+    envio = Envio(date(2026, 10, 25), None, tipo="retorno")
+    assert cls(envio=envio).situacao is Situacao.APTO
 
 
 def test_4_unidade_ilegivel_e_revisao():

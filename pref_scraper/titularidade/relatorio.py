@@ -19,7 +19,7 @@ CABECALHO = [
 ]  # fmt: skip
 
 ORDEM = [
-    Situacao.APTO, Situacao.VENCIDO, Situacao.AGUARDANDO, Situacao.REVISAO,
+    Situacao.APTO, Situacao.RETORNO, Situacao.VENCIDO, Situacao.AGUARDANDO, Situacao.REVISAO,
     Situacao.NAO_VERIFICADO, Situacao.DISPONIVEL, Situacao.CONCLUIDO,
 ]  # fmt: skip
 

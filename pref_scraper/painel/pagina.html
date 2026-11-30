@@ -16,6 +16,7 @@
   --acento-tinta: #ffffff;
   --foco: #1b6fd1;
   --apto: #2c8a58;
+  --retorno: #7a5ab0;
   --concluido: #5d8176;
   --vencido: #bf3a2b;
   --revisao: #c4880f;
@@ -305,8 +306,8 @@ dialog .botoes { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex
               </div>
             </li>
             <li>
-              <h3>Gerar remessa dos lotes aptos</h3>
-              <p>Consulta de novo os lotes aptos e cria o PDF dos requerimentos, uma página por lote. <a class="link" id="modelo" href="#" target="_blank" rel="noopener">Ver o modelo do requerimento</a></p>
+              <h3>Gerar remessa dos lotes aptos e em retorno</h3>
+              <p>Consulta de novo os lotes aptos (troca para o cliente) e em retorno (distrato: volta para a empresa) e cria o PDF dos requerimentos, uma página por lote. <a class="link" id="modelo" href="#" target="_blank" rel="noopener">Ver o modelo do requerimento</a></p>
               <button type="button" class="primario" id="b-gerar">Gerar remessa</button>
             </li>
             <li>
@@ -436,11 +437,11 @@ dialog .botoes { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex
 "use strict";
 const TOKEN = new URLSearchParams(location.search).get("t") || "";
 const COR = {
-  "apto": "var(--apto)", "concluído": "var(--concluido)", "vencido": "var(--vencido)",
+  "apto": "var(--apto)", "retorno": "var(--retorno)", "concluído": "var(--concluido)", "vencido": "var(--vencido)",
   "revisão": "var(--revisao)", "aguardando": "var(--aguardando)",
   "não verificado": "var(--nao-verificado)", "disponível": "var(--sem-cliente)",
 };
-const ORDEM = ["apto", "vencido", "aguardando", "revisão", "não verificado", "disponível", "concluído"];
+const ORDEM = ["apto", "retorno", "vencido", "aguardando", "revisão", "não verificado", "disponível", "concluído"];
 const ABAS = ["titularidade", "imovel", "planilha", "dados"];
 const NOMES = {
   verificar: "Verificação no portal", gerar: "Geração da remessa", imovel: "Consulta do imóvel",

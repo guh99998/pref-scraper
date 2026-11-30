@@ -17,6 +17,7 @@ class Situacao(Enum):
     AGUARDANDO = "aguardando"
     VENCIDO = "vencido"
     APTO = "apto"
+    RETORNO = "retorno"
 
 
 @dataclass(frozen=True)
@@ -57,6 +58,7 @@ class Consulta:
 class Envio:
     data: date
     cliente: Titular | None  # cliente do contrato na data do envio (None: envio legado, desconhecido)
+    tipo: str = "troca"  # "troca" (para o cliente do contrato) ou "retorno" (de volta para a empresa)
 
 
 @dataclass(frozen=True)
@@ -124,8 +126,21 @@ def classificar(
 
     # 3
     if not mesmo_titular(dono, empresa):
-        clientes = ", ".join(c.cliente.nome for c in ativos) or "sem contrato ativo"
-        return revisao(f"IPTU em nome de terceiro: portal '{dono.nome}', contrato '{clientes}'")
+        if ativos:
+            clientes = ", ".join(c.cliente.nome for c in ativos)
+            return revisao(f"possível cessão: portal '{dono.nome}', contrato '{clientes}'")
+        if envio and envio.tipo == "retorno":
+            return Classificacao(
+                Situacao.AGUARDANDO,
+                dias_desde_envio=(hoje - envio.data).days,
+                alerta_divida=consulta.divida_vencida,
+            )
+        if consulta.divida_vencida:
+            return revisao(f"distrato com dívida: IPTU em nome de '{dono.nome}'")
+        return Classificacao(Situacao.RETORNO, [f"distrato: IPTU em nome de '{dono.nome}'"])
+
+    if envio and envio.tipo == "retorno":
+        envio = None  # o retorno já se cumpriu (portal na empresa); não é envio para o novo comprador
 
     # 4
     if not unidade_legivel:
