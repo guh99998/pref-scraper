@@ -87,14 +87,14 @@ def aviso(simbolo: str, mensagem: str):
     erro.print(Text.assemble(_marcador(simbolo), " ", mensagem), soft_wrap=True)
 
 
-def _plural(n: int, singular: str, plural: str) -> str:
+def plural(n: int, singular: str, plural: str) -> str:
     return f"{n} {singular if n == 1 else plural}"
 
 
 def resumo(segundos: float, ok: int, falhas: int, ignoradas: int):
-    partes = [f"{ok} ok", _plural(falhas, "falha", "falhas")]
+    partes = [f"{ok} ok", plural(falhas, "falha", "falhas")]
     if ignoradas:
-        partes.append(_plural(ignoradas, "ignorada", "ignoradas"))
+        partes.append(plural(ignoradas, "ignorada", "ignoradas"))
     erro.print(_separador())
     erro.print(Text.assemble(("[*] ", ESTILOS["*"]), f"Concluído em {segundos:.1f}s: {', '.join(partes)}"))
 

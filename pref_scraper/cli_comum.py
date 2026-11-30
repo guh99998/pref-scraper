@@ -5,6 +5,7 @@ import time
 import typer
 
 from pref_scraper import ui
+from pref_scraper.ui import plural  # noqa: F401  (reexportado para as CLIs)
 
 estado = {"banner": True}
 
@@ -13,10 +14,6 @@ def iniciar(comando: str, itens: list[tuple[str, str]]):
     if estado["banner"]:
         ui.exibir_banner()
     ui.cabecalho([("Comando", comando), *itens])
-
-
-def plural(n: int, singular: str, plural_: str) -> str:
-    return f"{n} {singular if n == 1 else plural_}"
 
 
 def descrever(e: Exception) -> str:

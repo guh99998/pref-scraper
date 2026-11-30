@@ -9,7 +9,7 @@ import pandas as pd
 
 from pref_scraper.planilha import PlanilhaError
 from pref_scraper.titularidade.base import Base, LoteCadastro
-from pref_scraper.titularidade.importacao import Divergencia, _texto
+from pref_scraper.titularidade.importacao import Divergencia, texto_celula
 from pref_scraper.titularidade.lotes import completar_inscricao
 
 
@@ -45,7 +45,7 @@ def _aba(arquivo: Path, aba: str, colunas: list[str]) -> pd.DataFrame:
 
 
 def _data(valor) -> date | None:
-    if _texto(valor) == "":
+    if texto_celula(valor) == "":
         return None
     if isinstance(valor, datetime | pd.Timestamp):
         return valor.date()
@@ -76,9 +76,9 @@ def _expandir(codigo: str) -> list[str]:
 
 def _inscricao(valor, lote: str, onde: str) -> str:
     try:
-        return completar_inscricao(_texto(valor))
+        return completar_inscricao(texto_celula(valor))
     except ValueError as e:
-        raise PlanilhaError(f"Inscrição inválida no lote {lote} ({onde}): {_texto(valor)!r}") from e
+        raise PlanilhaError(f"Inscrição inválida no lote {lote} ({onde}): {texto_celula(valor)!r}") from e
 
 
 def migrar(
@@ -94,19 +94,18 @@ def migrar(
     resultado = ResultadoMigracao()
     lotes: dict[str, LoteCadastro] = {}
     for _, r in cadastro.iterrows():
-        codigo = _texto(r["Lote"])
+        codigo = texto_celula(r["Lote"])
         if codigo:
-            lotes[codigo] = LoteCadastro(
-                _inscricao(r["Inscrição"], codigo, "cadastro"), empreendimento, codigo, _texto(r["Matricula"])
-            )
+            inscricao = _inscricao(r["Inscrição"], codigo, "cadastro")
+            lotes[codigo] = LoteCadastro(inscricao, empreendimento, codigo, texto_celula(r["Matricula"]))
 
     envios: dict[date, list[str]] = {}  # data -> inscrições
     for df, concluido in ((pendentes, False), (concluidos, True)):
         for _, r in df.iterrows():
-            codigo = _texto(r["Lote"])
+            codigo = texto_celula(r["Lote"])
             if not codigo:
                 continue
-            obs = _texto(r["Obs:"]) if "Obs:" in df.columns else ""
+            obs = texto_celula(r["Obs:"]) if "Obs:" in df.columns else ""
             data = _data(r["Enviado Prefeitura"])
             combinado = _expandir(codigo)
             codigos = combinado or [codigo]

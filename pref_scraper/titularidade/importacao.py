@@ -59,7 +59,7 @@ def _chave(texto) -> str:
     return " ".join(re.sub(r"[^a-z0-9]+", " ", sem.lower()).split())
 
 
-def _texto(valor) -> str:
+def texto_celula(valor) -> str:
     if valor is None or (isinstance(valor, float) and pd.isna(valor)) or valor is pd.NA:
         return ""
     texto = str(valor).strip().replace("\xa0", " ").strip()
@@ -91,14 +91,14 @@ def _ler_aba(arquivo: Path, aba: str | int, colunas: dict[str, list[str]]) -> pd
 
 def montar_endereco(logradouro, numero, bairro, cep, cidade, uf, complemento) -> str:
     """Mesmo formato da aba Dados da planilha atual; sem logradouro, o endereço é vazio."""
-    if not _texto(logradouro):
+    if not texto_celula(logradouro):
         return ""
-    numero_txt = f", nº {_texto(numero)}" if _texto(numero) else ""
-    complemento_txt = f", {_texto(complemento)}" if _texto(complemento) else ""
-    bairro_txt = f" - {_texto(bairro)}" if _texto(bairro) else ""
+    numero_txt = f", nº {texto_celula(numero)}" if texto_celula(numero) else ""
+    complemento_txt = f", {texto_celula(complemento)}" if texto_celula(complemento) else ""
+    bairro_txt = f" - {texto_celula(bairro)}" if texto_celula(bairro) else ""
     return (
-        f"{_texto(logradouro)}{numero_txt}{complemento_txt}{bairro_txt} | CEP:{_texto(cep)} "
-        f"Cidade: {_texto(cidade)}/{_texto(uf)}"
+        f"{texto_celula(logradouro)}{numero_txt}{complemento_txt}{bairro_txt} | CEP:{texto_celula(cep)} "
+        f"Cidade: {texto_celula(cidade)}/{texto_celula(uf)}"
     )
 
 
@@ -137,40 +137,40 @@ def ler_planilha(arquivo, parceiros=None) -> PlanilhaContratos:
         df_parceiros = _ler_aba(_validar_arquivo(parceiros), 0, _COLUNAS_PARCEIROS)
     df_contratos = _ler_aba(arquivo, ABA_CONTRATOS, _COLUNAS_CONTRATOS)
 
-    _sem_repetidos([_texto(v) for v in df_contratos["Nº contrato"]], "contrato")
-    _sem_repetidos([_texto(v) for v in df_parceiros["Código"]], "parceiro")
+    _sem_repetidos([texto_celula(v) for v in df_contratos["Nº contrato"]], "contrato")
+    _sem_repetidos([texto_celula(v) for v in df_parceiros["Código"]], "parceiro")
 
     parceiros = [
         ParceiroLinha(
-            codigo=_texto(r["Código"]),
-            nome=_texto(r["Nome/Razão social do parceiro"]),
-            doc=_texto(r["CPF/CNPJ"]),
-            rg=_texto(r["RG"]),
+            codigo=texto_celula(r["Código"]),
+            nome=texto_celula(r["Nome/Razão social do parceiro"]),
+            doc=texto_celula(r["CPF/CNPJ"]),
+            rg=texto_celula(r["RG"]),
             endereco=montar_endereco(
                 r["Logradouro"], r["Número"], r["Bairro"], r["CEP"], r["Cidade"], r["UF"], r["Complemento"]
             ),
-            telefone=_texto(r["Telefone 1"]),
+            telefone=texto_celula(r["Telefone 1"]),
         )
         for _, r in df_parceiros.iterrows()
-        if _texto(r["Código"])
+        if texto_celula(r["Código"])
     ]
 
     contratos, ignorados = [], 0
     for _, r in df_contratos.iterrows():
-        numero = _texto(r["Nº contrato"])
+        numero = texto_celula(r["Nº contrato"])
         if not numero:
             continue
-        if normalizar_nome(_texto(r["Situação"])) not in SITUACOES_ATIVAS:
+        if normalizar_nome(texto_celula(r["Situação"])) not in SITUACOES_ATIVAS:
             ignorados += 1
             continue
-        unidades = _texto(r["Unidades do Contrato"])
+        unidades = texto_celula(r["Unidades do Contrato"])
         lotes, legivel = _unidade_legivel(unidades)
         contratos.append(
             ContratoLinha(
                 numero=numero,
-                situacao=_texto(r["Situação"]),
-                parceiro=_texto(r["Parceiro/Resp. finan."]),
-                empreendimento=_texto(r["Nome empreendimento"]),
+                situacao=texto_celula(r["Situação"]),
+                parceiro=texto_celula(r["Parceiro/Resp. finan."]),
+                empreendimento=texto_celula(r["Nome empreendimento"]),
                 unidades=unidades,
                 lotes=lotes,
                 legivel=legivel,
