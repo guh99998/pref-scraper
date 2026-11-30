@@ -206,3 +206,10 @@ def test_comparar_nao_altera_a_base(tmp_path, base):
     p = importar(tmp_path, [contrato()])
     comparar(base, p)
     assert base.ultima_importacao() is None
+
+
+def test_parceiro_ausente_em_parceiros_indica_aba_desatualizada(tmp_path, base):
+    p = importar(tmp_path, [contrato(parceiro="999", unidades="QUADRA A LOTE 01 / QUADRA A LOTE 02")])
+    d = [x for x in comparar(base, p) if x.tipo == "parceiro ausente"]
+    assert {x.lote for x in d} == {"A01", "A02"}
+    assert "Parceiros" in d[0].detalhe and "999" in d[0].detalhe

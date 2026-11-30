@@ -178,6 +178,11 @@ def comparar(base: Base, planilha: PlanilhaContratos) -> list[Divergencia]:
                     Divergencia("lote fora do cadastro", lote, f"contrato {c.numero} cita lote sem cadastro")
                 )
 
+    for c in planilha.contratos:
+        if c.parceiro not in nomes:
+            detalhe = f"contrato {c.numero}: parceiro {c.parceiro} não está na aba Parceiros (desatualizada?)"
+            divergencias.extend(Divergencia("parceiro ausente", lote, detalhe) for lote in c.lotes)
+
     for chave, lista in por_lote.items():
         if len(lista) > 1:
             numeros = ", ".join(c.numero for c in lista)
