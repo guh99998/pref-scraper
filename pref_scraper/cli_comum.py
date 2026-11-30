@@ -1,5 +1,6 @@
 """Peças de CLI compartilhadas entre `cli.py` e `cli_titularidade.py` (evita import circular)."""
 
+import tempfile
 import time
 
 import typer
@@ -14,6 +15,11 @@ def iniciar(comando: str, itens: list[tuple[str, str]]):
     if estado["banner"]:
         ui.exibir_banner()
     ui.cabecalho([("Comando", comando), *itens])
+
+
+def pasta_temporaria():
+    """Pasta temporária que some ao final; com o Chrome visível ele pode segurar arquivos: não falhar."""
+    return tempfile.TemporaryDirectory(prefix="pref-scraper-", ignore_cleanup_errors=True)
 
 
 def descrever(e: Exception) -> str:

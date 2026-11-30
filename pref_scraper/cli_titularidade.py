@@ -1,14 +1,13 @@
 """Comandos `pref-scraper titularidade ...`: controle da troca de titularidade do IPTU."""
 
 import collections
-import tempfile
 from datetime import date, datetime
 from pathlib import Path
 
 import typer
 
 from pref_scraper import ui
-from pref_scraper.cli_comum import Contagem, iniciar, plural, uso_incorreto
+from pref_scraper.cli_comum import Contagem, iniciar, pasta_temporaria, plural, uso_incorreto
 from pref_scraper.planilha import PlanilhaError
 from pref_scraper.scraper_service import ScraperService
 from pref_scraper.titularidade.base import Base
@@ -40,11 +39,6 @@ OPCAO_VISIVEL = typer.Option(False, "--visivel", help="Abre o Chrome visível e 
 
 def criar_portal(visivel: bool, pasta: str) -> ScraperService:
     return ScraperService(pasta, headless=not visivel)
-
-
-def _pasta_temporaria():
-    # a verificação não baixa arquivos; com --visivel o Chrome pode segurar arquivos: não falhar ao limpar
-    return tempfile.TemporaryDirectory(prefix="pref-scraper-", ignore_cleanup_errors=True)
 
 
 def _abrir(base: Path | None) -> Base:
@@ -144,7 +138,7 @@ def verificar(
         def mostrar(lote, ok, detalhe):
             ui.resultado("+" if ok else "!", lote.inscricao, lote.lote, detalhe)
 
-        with _pasta_temporaria() as temporaria, criar_portal(visivel, temporaria) as portal:
+        with pasta_temporaria() as temporaria, criar_portal(visivel, temporaria) as portal:
             resumo = servico.verificar(portal, limite, mostrar)
         contagem.ok, contagem.falhas, contagem.ignoradas = resumo.ok, resumo.erros, resumo.ja_feitos
 
@@ -231,7 +225,7 @@ def gerar(
                 ui.resultado("!", lote.inscricao, lote.lote, detalhe)
 
         try:
-            with _pasta_temporaria() as temporaria, criar_portal(visivel, temporaria) as portal:
+            with pasta_temporaria() as temporaria, criar_portal(visivel, temporaria) as portal:
                 destino = pasta or remessas_padrao()
                 r = servico.gerar(portal, destino, hoje, aceitar_dados_antigos, mostrar)
         except DadosAntigosError as e:

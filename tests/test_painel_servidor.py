@@ -14,7 +14,6 @@ EMP = "Loteamento Teste"
 EMPRESA = Empresa(
     "Empresa Exemplo Ltda", "Exemplo", "11.222.333/0001-81", "Rua Exemplo, 100", "Monte Sião", "Maria Exemplo"
 )
-AGORA = datetime(2026, 11, 4, 10, 0)
 INS = {"A01": "0001000000000011", "A02": "0001000000000022", "A03": "0001000000000033"}
 TOKEN = "token-de-teste"
 
@@ -89,6 +88,10 @@ def json_de(bruto):
     return json.loads(bruto.decode("utf-8"))
 
 
+def estado_de(servidor):
+    return json_de(chamar(servidor, "GET", "/api/estado")[1])
+
+
 # --- segurança -----------------------------------------------------------------------------------
 
 
@@ -118,7 +121,8 @@ def test_localhost_tambem_e_aceito(ambiente):
 
 
 def test_post_de_outra_origem_e_proibido(ambiente):
-    r, _ = chamar(ambiente[1], "POST", "/api/verificar", {}, cabecalhos={"Origin": "http://atacante.example.com"})
+    origem = {"Origin": "http://atacante.example.com"}
+    r, _ = chamar(ambiente[1], "POST", "/api/verificar", {}, cabecalhos=origem)
     assert r.status == 403
 
 
@@ -136,7 +140,7 @@ def test_rota_inexistente_e_404(ambiente):
 
 
 def test_pagina_inicial_e_html_com_token_na_url(ambiente):
-    r, corpo = chamar(ambiente[1], "GET", "/", via="query", token=TOKEN)
+    r, corpo = chamar(ambiente[1], "GET", "/", via="query")
     assert r.status == 200 and r.getheader("Content-Type").startswith("text/html")
     assert b"<html" in corpo.lower()
 
@@ -161,10 +165,10 @@ def test_relatorio_excel_para_baixar(ambiente):
 
 def test_verificar_roda_em_segundo_plano_e_grava(ambiente):
     painel, servidor, portais, _ = ambiente
-    r, corpo = chamar(servidor, "POST", "/api/verificar", {})
+    r, _ = chamar(servidor, "POST", "/api/verificar", {})
     assert r.status == 202
     painel.tarefas.aguardar(10)
-    estado = json_de(chamar(servidor, "GET", "/api/estado")[1])
+    estado = estado_de(servidor)
     assert estado["tarefa"]["situacao"] == "concluida"
     assert (estado["tarefa"]["feitos"], estado["tarefa"]["total"]) == (3, 3)
     assert estado["tarefa"]["resultado"]["ok"] == 3
@@ -188,7 +192,7 @@ def test_erro_de_um_lote_aparece_no_andamento_sem_parar(ambiente):
     falhas.add(INS["A01"])
     chamar(servidor, "POST", "/api/verificar", {})
     painel.tarefas.aguardar(10)
-    t = json_de(chamar(servidor, "GET", "/api/estado")[1])["tarefa"]
+    t = estado_de(servidor)["tarefa"]
     assert t["resultado"] == {"ok": 2, "erros": 1, "ja_feitos": 0, "restantes": 0}
     assert any(m["tipo"] == "erro" and "portal fora do ar" in m["texto"] for m in t["mensagens"])
 
@@ -210,7 +214,7 @@ def test_gerar_cria_remessa_e_pdf_e_serve_o_pdf(ambiente):
     r, _ = chamar(servidor, "POST", "/api/gerar", {})
     assert r.status == 202
     painel.tarefas.aguardar(20)
-    estado = json_de(chamar(servidor, "GET", "/api/estado")[1])
+    estado = estado_de(servidor)
     assert estado["tarefa"]["resultado"]["remessa"] == 1
     assert estado["remessas"][0]["pdf"] is True
     r, pdf = chamar(servidor, "GET", "/remessa/1.pdf", via="query")
@@ -218,14 +222,14 @@ def test_gerar_cria_remessa_e_pdf_e_serve_o_pdf(ambiente):
     assert r.getheader("Content-Type") == "application/pdf"
 
 
-def test_gerar_com_dados_antigos_pede_confirmacao(ambiente, tmp_path):
+def test_gerar_com_dados_antigos_pede_confirmacao(ambiente):
     painel, servidor, _, _ = ambiente
     base = Base.abrir(painel.caminho_base)
     base._con.execute("UPDATE importacao SET data = ?", (datetime(2020, 1, 1).isoformat(),))
     base._con.commit()
     base.fechar()
     r, corpo = chamar(servidor, "POST", "/api/gerar", {})
-    assert r.status == 422 and "aceitar_dados_antigos" in json_de(corpo)["erro"] or "importação" in json_de(corpo)["erro"]
+    assert r.status == 422 and "dados antigos" in json_de(corpo)["erro"].lower()
     r, _ = chamar(servidor, "POST", "/api/gerar", {"aceitar_dados_antigos": True})
     assert r.status == 202
     painel.tarefas.aguardar(10)
@@ -237,9 +241,10 @@ def test_enviado_registra_entrega(ambiente):
     painel.tarefas.aguardar(10)
     chamar(servidor, "POST", "/api/gerar", {})
     painel.tarefas.aguardar(20)
-    r, corpo = chamar(servidor, "POST", "/api/enviado", {"remessa": 1, "data": date.today().isoformat(), "exceto": "A02"})
+    pedido = {"remessa": 1, "data": date.today().isoformat(), "exceto": "A02"}
+    r, corpo = chamar(servidor, "POST", "/api/enviado", pedido)
     assert r.status == 200 and json_de(corpo) == {"enviados": 1, "exceto": ["A02"], "avisos": []}
-    lotes = {x["lote"]: x for x in json_de(chamar(servidor, "GET", "/api/estado")[1])["lotes"]}
+    lotes = {x["lote"]: x for x in estado_de(servidor)["lotes"]}
     assert lotes["A01"]["situacao"] == "aguardando" and lotes["A02"]["situacao"] == "apto"
 
 
