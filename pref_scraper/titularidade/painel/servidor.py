@@ -276,8 +276,8 @@ class Manipulador(BaseHTTPRequestHandler):
                 self.painel.gerar(bool(corpo.get("aceitar_dados_antigos")))
                 return self._json(202, {"iniciado": "gerar"})
             if url.path == "/api/enviado":
-                r = self.painel.registrar_entrega(corpo.get("remessa"), corpo.get("data"), corpo.get("exceto"))
-                return self._json(200, r)
+                pedido = (corpo.get("remessa"), corpo.get("data"), corpo.get("exceto"))
+                return self._json(200, self.painel.registrar_entrega(*pedido))
         except ErroPedido as e:
             return self._erro(e.status, e.mensagem)
         self._erro(404, "Não encontrado.")
