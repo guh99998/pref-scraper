@@ -273,3 +273,11 @@ def test_corpo_json_invalido_e_400(ambiente):
     con = http.client.HTTPConnection("127.0.0.1", porta, timeout=10)
     con.request("POST", "/api/verificar", body="{nao e json", headers={"X-Token": TOKEN})
     assert con.getresponse().status == 400
+
+
+def test_pagina_tem_politica_de_seguranca_e_nao_chama_servicos_externos(ambiente):
+    r, corpo = chamar(ambiente[1], "GET", "/", via="query")
+    csp = r.getheader("Content-Security-Policy")
+    assert "default-src 'self'" in csp and "img-src data:" in csp
+    texto = corpo.decode("utf-8")
+    assert "http://" not in texto and "https://" not in texto  # nada de CDN, fonte ou script externo

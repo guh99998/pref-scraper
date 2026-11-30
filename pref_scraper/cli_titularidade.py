@@ -1,6 +1,7 @@
 """Comandos `pref-scraper titularidade ...`: controle da troca de titularidade do IPTU."""
 
 import collections
+import webbrowser
 from datetime import date, datetime
 from pathlib import Path
 
@@ -15,6 +16,7 @@ from pref_scraper.titularidade.caminhos import base_padrao, config_padrao, remes
 from pref_scraper.titularidade.configuracao import ConfiguracaoError, carregar
 from pref_scraper.titularidade.importacao import comparar, ler_planilha
 from pref_scraper.titularidade.migracao import migrar as migrar_planilhas
+from pref_scraper.titularidade.painel.servidor import Painel, criar_servidor, novo_token
 from pref_scraper.titularidade.relatorio import gravar_relatorio, montar_linhas
 from pref_scraper.titularidade.servico import (
     DadosAntigosError,
@@ -280,3 +282,40 @@ def enviado(
         ui.aviso("*", f"Fora da entrega: {', '.join(r.exceto)}")
     registrados = plural(r.enviados, "lote registrado", "lotes registrados")
     ui.aviso("+", f"{registrados} como enviados na remessa {remessa}")
+
+
+@app.command("painel")
+def painel(
+    porta: int = typer.Option(8765, "--porta", min=1024, max=65535, help="Porta local do painel"),
+    sem_abrir: bool = typer.Option(False, "--sem-abrir", help="Não abre o navegador sozinho"),
+    pasta: Path | None = typer.Option(None, "--pasta", "-p", help="Pasta dos PDFs (padrão: a das remessas)"),
+    visivel: bool = OPCAO_VISIVEL,
+    base: Path | None = OPCAO_BASE,
+    config: Path | None = OPCAO_CONFIG,
+):
+    """Abre o painel no navegador (só neste computador): situações, verificar, gerar e entregas."""
+    iniciar("titularidade painel", [("Porta", str(porta))])
+    try:
+        empresa = carregar(config or config_padrao())
+    except ConfiguracaoError as e:
+        uso_incorreto(str(e))
+
+    token = novo_token()
+    servico = Painel(base or base_padrao(), empresa, criar_portal, pasta or remessas_padrao(), token, visivel)
+    try:
+        servidor = criar_servidor(servico, porta)
+    except OSError:
+        uso_incorreto(f"Não foi possível usar a porta {porta} (já em uso?). Tente outra com --porta.")
+
+    url = f"http://127.0.0.1:{servidor.server_address[1]}/?t={token}"
+    ui.aviso("+", f"Painel em {url}")
+    ui.aviso("*", "Só este computador acessa. Para encerrar, pressione Ctrl+C.")
+    if not sem_abrir:
+        webbrowser.open(url)
+    try:
+        servidor.serve_forever()
+    except KeyboardInterrupt:
+        if servico.tarefas.estado()["situacao"] == "rodando":
+            ui.aviso("!", "Havia uma tarefa em andamento: ela foi interrompida. Rode de novo para retomar.")
+    finally:
+        servidor.server_close()

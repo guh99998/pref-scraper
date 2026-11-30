@@ -166,6 +166,18 @@ pref-scraper titularidade enviado --remessa 3 --data 05/11/2026 [--exceto A01,B1
 pref-scraper titularidade relatorio --saida controle.xlsx
 ```
 
+**Painel no navegador** (spec `docs/specs/003-painel-titularidade.md`):
+
+```bash
+pref-scraper titularidade painel            # abre http://127.0.0.1:8765/?t=<token> no navegador
+pref-scraper titularidade painel --sem-abrir --porta 9000
+```
+
+O painel mostra a régua de situações dos lotes, a tabela com filtro e busca, os botões de verificar, gerar remessa
+e registrar entrega (com andamento em tempo real), os PDFs das remessas e o relatório Excel. Só este computador
+acessa (127.0.0.1, com token a cada execução) e nada vai para a internet. Deixe o terminal aberto enquanto usa;
+`Ctrl+C` encerra. `migrar` e `importar` continuam no terminal.
+
 Situações (calculadas, nunca gravadas): não verificado, concluído, revisão, sem cliente, aguardando, vencido e apto.
 `gerar` só inclui lotes aprovados em uma consulta feita na hora, porque o documento declara o imóvel sem dívidas
 "até a presente data". Se a última importação de contratos tiver mais de 7 dias, use `--aceitar-dados-antigos`.

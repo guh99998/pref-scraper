@@ -10,6 +10,7 @@ informações do imóvel, situação de débitos e geração de PDFs (certidões
 - Lógica pura (testável sem navegador): `planilha.py`, `arquivos.py`, `debitos.py`, `documentos.py`, `models.py`.
 - `pref_scraper/titularidade/` + `cli_titularidade.py` — controle da troca de titularidade do IPTU (spec 002):
   lógica pura (`lotes`, `regras`, `importacao`, `base`, `requerimento_pdf`, `relatorio`) e `servico.py`, que recebe o portal por parâmetro.
+  `painel/` serve a tela local (spec 003): `servidor.py` (stdlib, 127.0.0.1 + token), `tarefas.py`, `dados.py`, `pagina.html`.
 - `main.py` na raiz é só um atalho para a CLI.
 
 ## Comandos

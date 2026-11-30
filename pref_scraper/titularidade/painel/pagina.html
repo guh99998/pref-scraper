@@ -1,1 +1,488 @@
-<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Painel</title></head><body></body></html>
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Titularidade do IPTU</title>
+<link rel="icon" href="data:,">
+<style>
+:root {
+  --papel: #eceee9;
+  --superficie: #fafaf7;
+  --tinta: #1c2630;
+  --tinta-suave: #55616c;
+  --linha: #cfd4cc;
+  --acento: #0d5c63;
+  --acento-tinta: #ffffff;
+  --foco: #1b6fd1;
+  --apto: #2c8a58;
+  --concluido: #5d8176;
+  --vencido: #bf3a2b;
+  --revisao: #c4880f;
+  --aguardando: #3a72b8;
+  --nao-verificado: #8a949e;
+  --sem-cliente: #9a87ae;
+  --erro-fundo: #f7e3df;
+  --aviso-fundo: #f6ecd2;
+  --serifa: Cambria, "Source Serif 4", Georgia, serif;
+  --sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+:root[data-tema="escuro"] {
+  --papel: #12181d;
+  --superficie: #1a2229;
+  --tinta: #e6ebe7;
+  --tinta-suave: #9aa6ae;
+  --linha: #2e3a43;
+  --acento: #3fb0b9;
+  --acento-tinta: #0b1316;
+  --foco: #6aa8f0;
+  --erro-fundo: #3b1f1c;
+  --aviso-fundo: #3a3118;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-tema="claro"]) {
+    --papel: #12181d; --superficie: #1a2229; --tinta: #e6ebe7; --tinta-suave: #9aa6ae;
+    --linha: #2e3a43; --acento: #3fb0b9; --acento-tinta: #0b1316; --foco: #6aa8f0;
+    --erro-fundo: #3b1f1c; --aviso-fundo: #3a3118;
+  }
+}
+* { box-sizing: border-box; }
+html { background: var(--papel); }
+body {
+  margin: 0; background: var(--papel); color: var(--tinta);
+  font: 15px/1.5 var(--sans);
+}
+:focus-visible { outline: 3px solid var(--foco); outline-offset: 2px; }
+.pagina { max-width: 1280px; margin: 0 auto; padding: 24px 16px 64px; }
+
+header.topo { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: end; justify-content: space-between; }
+h1 { margin: 0; font: 600 28px/1.15 var(--serifa); letter-spacing: -0.01em; }
+.sub { margin: 4px 0 0; color: var(--tinta-suave); }
+.topo-acoes { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
+a.botao, button {
+  font: inherit; cursor: pointer; border-radius: 6px; padding: 8px 14px;
+  border: 1px solid var(--linha); background: var(--superficie); color: var(--tinta);
+  text-decoration: none; display: inline-flex; align-items: center; gap: 6px; min-height: 38px;
+}
+button.primario { background: var(--acento); border-color: var(--acento); color: var(--acento-tinta); font-weight: 600; }
+button:disabled { opacity: .5; cursor: not-allowed; }
+a.botao:hover, button:not(:disabled):hover { border-color: var(--acento); }
+
+.aviso { margin: 16px 0 0; padding: 10px 14px; border-radius: 6px; background: var(--aviso-fundo); }
+.aviso.erro { background: var(--erro-fundo); }
+.aviso[hidden] { display: none; }
+
+/* A régua: a base inteira numa faixa, proporcional à quantidade de lotes de cada situação */
+.regua-bloco { margin-top: 24px; background: var(--superficie); border: 1px solid var(--linha); border-radius: 10px; padding: 18px 18px 14px; }
+.regua-titulo { display: flex; align-items: baseline; gap: 10px; margin: 0 0 12px; }
+.regua-titulo strong { font: 600 34px/1 var(--serifa); font-variant-numeric: lining-nums tabular-nums; }
+.regua-titulo span { color: var(--tinta-suave); }
+.regua { display: flex; height: 40px; border-radius: 6px; overflow: hidden; background: var(--linha); gap: 2px; }
+.regua button { flex: 1 1 0; min-width: 3px; padding: 0; border: 0; border-radius: 0; min-height: 0; color: #fff; font-weight: 600; font-size: 13px; justify-content: center; }
+.regua button[aria-pressed="true"] { outline: 3px solid var(--tinta); outline-offset: -3px; }
+.legenda { display: flex; flex-wrap: wrap; gap: 6px 8px; margin: 12px 0 0; padding: 0; list-style: none; }
+.legenda button { padding: 4px 10px; min-height: 32px; font-size: 14px; }
+.legenda button[aria-pressed="true"] { border-color: var(--tinta); font-weight: 600; }
+.ponto { width: 10px; height: 10px; border-radius: 50%; display: inline-block; flex: none; }
+
+.grade { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 24px; margin-top: 24px; align-items: start; }
+@media (max-width: 960px) { .grade { grid-template-columns: minmax(0, 1fr); } }
+
+.cartao { background: var(--superficie); border: 1px solid var(--linha); border-radius: 10px; padding: 16px; }
+.cartao h2 { margin: 0 0 4px; font: 600 19px/1.2 var(--serifa); }
+.cartao p.ajuda { margin: 0 0 12px; color: var(--tinta-suave); font-size: 14px; }
+
+.busca { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0; }
+.busca input[type=search] { flex: 1 1 220px; }
+input, select {
+  font: inherit; color: inherit; background: var(--papel); border: 1px solid var(--linha);
+  border-radius: 6px; padding: 8px 10px; min-height: 38px;
+}
+select { width: 100%; max-width: 100%; }
+.linha-form input { width: 100%; }
+label { display: block; font-size: 14px; color: var(--tinta-suave); margin: 10px 0 4px; }
+.contagem { color: var(--tinta-suave); font-size: 14px; }
+
+table { width: 100%; border-collapse: collapse; }
+caption { text-align: left; }
+th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--linha); vertical-align: top; }
+th { font-weight: 600; font-size: 14px; color: var(--tinta-suave); position: sticky; top: 0; background: var(--superficie); }
+td.lote { font: 600 16px/1.3 var(--serifa); white-space: nowrap; }
+td small { display: block; color: var(--tinta-suave); }
+.situacao { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.tabela-rolagem { max-height: 70vh; overflow: auto; border-top: 1px solid var(--linha); }
+.vazio { padding: 28px 8px; text-align: center; color: var(--tinta-suave); }
+
+@media (max-width: 720px) {
+  thead { position: absolute; left: -9999px; }
+  table, tbody, tr, td { display: block; width: 100%; }
+  tr { padding: 10px 4px; border-bottom: 1px solid var(--linha); }
+  td { border: 0; padding: 2px 6px; }
+  td.lote { display: inline-block; width: auto; }
+  td[data-r]::before { content: attr(data-r) ": "; color: var(--tinta-suave); font-size: 13px; }
+  td[data-r] small { display: inline; }
+}
+
+ol.passos { list-style: none; margin: 0; padding: 0; counter-reset: passo; }
+ol.passos > li { counter-increment: passo; padding: 14px 0 14px 38px; position: relative; border-top: 1px solid var(--linha); }
+ol.passos > li:first-child { border-top: 0; padding-top: 4px; }
+ol.passos > li::before {
+  content: counter(passo); position: absolute; left: 0; top: 14px; width: 26px; height: 26px; border-radius: 50%;
+  background: var(--acento); color: var(--acento-tinta); font: 600 14px/26px var(--serifa); text-align: center;
+}
+ol.passos > li:first-child::before { top: 4px; }
+ol.passos h3 { margin: 0 0 2px; font-size: 16px; }
+ol.passos p { margin: 0 0 8px; color: var(--tinta-suave); font-size: 14px; }
+.linha-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+.linha-form > div { flex: 1 1 110px; }
+.linha-form label { margin-top: 0; }
+
+.andamento { margin-top: 14px; }
+.barra { height: 10px; background: var(--linha); border-radius: 5px; overflow: hidden; }
+.barra > i { display: block; height: 100%; width: 0; background: var(--acento); transition: width .4s ease; }
+.barra.indeterminada > i { width: 35%; animation: vai 1.4s ease-in-out infinite alternate; }
+@keyframes vai { from { margin-left: 0; } to { margin-left: 65%; } }
+@media (prefers-reduced-motion: reduce) {
+  .barra > i { transition: none; }
+  .barra.indeterminada > i { animation: none; width: 100%; opacity: .5; }
+}
+.andamento p { margin: 6px 0 0; font-size: 14px; }
+.mensagens { margin: 8px 0 0; padding: 0; list-style: none; max-height: 160px; overflow: auto; font-size: 13px; }
+.mensagens li { padding: 3px 0; border-top: 1px solid var(--linha); }
+.mensagens li.erro { color: var(--vencido); }
+
+.remessa { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; padding: 10px 0; border-top: 1px solid var(--linha); }
+.remessa:first-of-type { border-top: 0; }
+.remessa b { font-family: var(--serifa); font-size: 16px; }
+.remessa .estado { color: var(--tinta-suave); font-size: 14px; }
+
+dialog { border: 1px solid var(--linha); border-radius: 10px; background: var(--superficie); color: var(--tinta); max-width: 440px; padding: 20px; }
+dialog::backdrop { background: rgba(0,0,0,.45); }
+dialog h2 { margin: 0 0 8px; font: 600 20px/1.2 var(--serifa); }
+dialog .botoes { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
+.sr { position: absolute; left: -9999px; }
+</style>
+</head>
+<body>
+<div class="pagina">
+  <header class="topo">
+    <div>
+      <h1>Troca de titularidade do IPTU</h1>
+      <p class="sub" id="sub">Carregando…</p>
+    </div>
+    <div class="topo-acoes">
+      <a class="botao" id="baixar" href="#" download>Baixar relatório Excel</a>
+      <button type="button" id="atualizar">Atualizar agora</button>
+    </div>
+  </header>
+
+  <div class="aviso" id="aviso-importacao" hidden></div>
+  <div class="aviso erro" id="aviso-erro" role="alert" hidden></div>
+
+  <section class="regua-bloco" aria-labelledby="regua-t">
+    <h2 class="sr" id="regua-t">Lotes por situação</h2>
+    <p class="regua-titulo"><strong id="total">0</strong><span>lotes no controle. Clique numa situação para filtrar.</span></p>
+    <div class="regua" id="regua" role="group" aria-label="Proporção de lotes por situação"></div>
+    <ul class="legenda" id="legenda"></ul>
+  </section>
+
+  <div class="grade">
+    <section class="cartao" aria-labelledby="lotes-t">
+      <h2 id="lotes-t">Lotes</h2>
+      <div class="busca">
+        <input type="search" id="busca" placeholder="Buscar por lote, cliente ou inscrição" aria-label="Buscar lote">
+        <span class="contagem" id="contagem" aria-live="polite"></span>
+      </div>
+      <div class="tabela-rolagem">
+        <table>
+          <caption class="sr">Lotes e situação de cada um</caption>
+          <thead><tr><th scope="col">Lote</th><th scope="col">Cliente</th><th scope="col">Situação</th><th scope="col">Dívida vencida</th><th scope="col">Entrega</th><th scope="col">Observação</th></tr></thead>
+          <tbody id="corpo"></tbody>
+        </table>
+        <div class="vazio" id="vazio" hidden></div>
+      </div>
+    </section>
+
+    <aside>
+      <section class="cartao" aria-labelledby="rotina-t">
+        <h2 id="rotina-t">Rotina</h2>
+        <p class="ajuda">Na ordem: verificar, gerar e, depois de entregar na prefeitura, registrar a entrega.</p>
+        <ol class="passos">
+          <li>
+            <h3>Verificar no portal</h3>
+            <p>Consulta cada lote e atualiza a situação. Retoma de onde parou no mesmo dia.</p>
+            <div class="linha-form">
+              <div><label for="limite">Quantos lotes (opcional)</label><input id="limite" type="number" min="1" inputmode="numeric" placeholder="todos"></div>
+              <button type="button" class="primario" id="b-verificar">Verificar</button>
+            </div>
+          </li>
+          <li>
+            <h3>Gerar remessa dos aptos</h3>
+            <p>Consulta de novo os aptos e cria o PDF, uma página por lote.</p>
+            <button type="button" class="primario" id="b-gerar">Gerar remessa</button>
+          </li>
+          <li>
+            <h3>Registrar a entrega</h3>
+            <p>Informe a data em que a remessa foi entregue na prefeitura.</p>
+            <label for="r-remessa">Remessa</label>
+            <select id="r-remessa"></select>
+            <div class="linha-form">
+              <div><label for="r-data">Data da entrega</label><input id="r-data" type="date"></div>
+              <div><label for="r-exceto">Fora da entrega</label><input id="r-exceto" type="text" placeholder="A01, B12"></div>
+            </div>
+            <div style="margin-top:10px"><button type="button" class="primario" id="b-entrega">Registrar entrega</button></div>
+          </li>
+        </ol>
+        <div class="andamento" id="andamento" hidden>
+          <div class="barra" id="barra"><i></i></div>
+          <p id="andamento-texto" aria-live="polite"></p>
+          <ul class="mensagens" id="mensagens"></ul>
+        </div>
+      </section>
+
+      <section class="cartao" style="margin-top:24px" aria-labelledby="rem-t">
+        <h2 id="rem-t">Remessas</h2>
+        <div id="remessas"></div>
+      </section>
+    </aside>
+  </div>
+</div>
+
+<dialog id="dialogo" aria-labelledby="dialogo-t">
+  <h2 id="dialogo-t"></h2>
+  <p id="dialogo-texto"></p>
+  <div class="botoes">
+    <button type="button" id="d-cancelar">Cancelar</button>
+    <button type="button" class="primario" id="d-confirmar">Confirmar</button>
+  </div>
+</dialog>
+
+<script>
+"use strict";
+const TOKEN = new URLSearchParams(location.search).get("t") || "";
+const COR = {
+  "apto": "var(--apto)", "concluído": "var(--concluido)", "vencido": "var(--vencido)",
+  "revisão": "var(--revisao)", "aguardando": "var(--aguardando)",
+  "não verificado": "var(--nao-verificado)", "sem cliente": "var(--sem-cliente)",
+};
+const ORDEM = ["apto", "vencido", "aguardando", "revisão", "não verificado", "sem cliente", "concluído"];
+const $ = (id) => document.getElementById(id);
+let estado = null;
+let filtro = null;
+let ultimaTarefaVista = "";
+let temporizador = null;
+
+function el(tag, attrs, ...filhos) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === "class") e.className = v; else if (v !== null && v !== undefined) e.setAttribute(k, v);
+  }
+  for (const f of filhos) e.append(f instanceof Node ? f : document.createTextNode(f ?? ""));
+  return e;
+}
+function data(iso) {
+  if (!iso) return "";
+  const [a, m, d] = iso.slice(0, 10).split("-");
+  return `${d}/${m}/${a}`;
+}
+function plural(n, um, varios) { return `${n} ${n === 1 ? um : varios}`; }
+
+async function api(caminho, opcoes = {}) {
+  const r = await fetch(caminho, { ...opcoes, headers: { "X-Token": TOKEN, "Content-Type": "application/json" } });
+  let corpo = {};
+  try { corpo = await r.json(); } catch (_) { /* resposta sem JSON */ }
+  if (!r.ok) { const e = new Error(corpo.erro || `Erro ${r.status}`); e.status = r.status; throw e; }
+  return corpo;
+}
+function mostrarErro(msg) { const a = $("aviso-erro"); a.textContent = msg || ""; a.hidden = !msg; }
+
+/* ---------- desenho ---------- */
+function desenharRegua() {
+  const regua = $("regua"), legenda = $("legenda");
+  regua.replaceChildren(); legenda.replaceChildren();
+  $("total").textContent = estado.total;
+  const itens = [...estado.resumo].sort((a, b) => ORDEM.indexOf(a.situacao) - ORDEM.indexOf(b.situacao));
+  for (const it of itens) {
+    const ativo = filtro === it.situacao;
+    const seg = el("button", {
+      type: "button", "aria-pressed": ativo, style: `background:${COR[it.situacao]};flex-grow:${it.total}`,
+      title: `${it.situacao}: ${plural(it.total, "lote", "lotes")}`, "aria-label": `${it.situacao}, ${plural(it.total, "lote", "lotes")}`,
+    }, it.total >= 12 ? String(it.total) : "");
+    seg.addEventListener("click", () => alternarFiltro(it.situacao));
+    regua.append(seg);
+    const chip = el("button", { type: "button", "aria-pressed": ativo },
+      el("span", { class: "ponto", style: `background:${COR[it.situacao]}` }), `${it.situacao} `, el("b", {}, String(it.total)));
+    chip.addEventListener("click", () => alternarFiltro(it.situacao));
+    legenda.append(el("li", {}, chip));
+  }
+  if (filtro) {
+    const limpar = el("button", { type: "button" }, "Mostrar todos");
+    limpar.addEventListener("click", () => alternarFiltro(null));
+    legenda.append(el("li", {}, limpar));
+  }
+}
+function alternarFiltro(s) { filtro = filtro === s ? null : s; desenharRegua(); desenharTabela(); }
+
+function desenharTabela() {
+  const termo = $("busca").value.trim().toLowerCase();
+  const linhas = estado.lotes.filter((l) =>
+    (!filtro || l.situacao === filtro) &&
+    (!termo || [l.lote, l.cliente, l.inscricao, l.proprietario].join(" ").toLowerCase().includes(termo)));
+  const corpo = $("corpo");
+  corpo.replaceChildren();
+  for (const l of linhas) {
+    const notas = [l.alerta, l.motivos, l.erro ? `Última consulta falhou: ${l.erro}` : "", l.observacao].filter(Boolean);
+    const entrega = l.enviado_em ? `${data(l.enviado_em)}${l.dias_desde_envio != null ? ` (${plural(l.dias_desde_envio, "dia", "dias")})` : ""}` : "";
+    corpo.append(el("tr", {},
+      el("td", { class: "lote" }, l.lote, el("small", {}, l.inscricao)),
+      el("td", {}, l.cliente || "Sem contrato", l.proprietario ? el("small", {}, `No portal: ${l.proprietario}`) : ""),
+      el("td", {}, el("span", { class: "situacao" }, el("span", { class: "ponto", style: `background:${COR[l.situacao]}` }), l.situacao)),
+      el("td", { "data-r": "Dívida vencida" }, l.divida_vencida === "sim" ? "Sim" : l.divida_vencida === "não" ? "Não" : "Sem consulta",
+        l.consultado_em ? el("small", {}, `consultado em ${data(l.consultado_em)}`) : ""),
+      el("td", { "data-r": "Entrega" }, entrega || "Não enviado"),
+      el("td", {}, ...notas.map((n) => el("small", {}, n)))));
+  }
+  $("contagem").textContent = plural(linhas.length, "lote", "lotes") + (linhas.length !== estado.total ? ` de ${estado.total}` : "");
+  const vazio = $("vazio");
+  if (estado.total === 0) { vazio.textContent = "A base está vazia. No terminal, rode: pref-scraper titularidade migrar"; }
+  else if (linhas.length === 0) { vazio.textContent = "Nenhum lote com esse filtro ou busca."; }
+  vazio.hidden = linhas.length !== 0;
+}
+
+function desenharRemessas() {
+  const lista = $("remessas"), select = $("r-remessa");
+  lista.replaceChildren(); select.replaceChildren();
+  if (!estado.remessas.length) lista.append(el("p", { class: "ajuda" }, "Nenhuma remessa ainda. Gere uma no passo 2."));
+  for (const r of estado.remessas) {
+    const pdf = r.pdf ? el("a", { href: `/remessa/${r.id}.pdf?t=${encodeURIComponent(TOKEN)}`, target: "_blank", rel: "noopener" }, "Abrir PDF") : el("span", { class: "estado" }, "PDF não encontrado");
+    lista.append(el("div", { class: "remessa" },
+      el("span", {}, el("b", {}, `Remessa ${r.id}`), ` · ${plural(r.lotes, "lote", "lotes")}`),
+      pdf,
+      el("span", { class: "estado" }, `Gerada em ${data(r.criada_em)}. ${r.entregue_em ? `Entregue em ${data(r.entregue_em)}.` : "Ainda não entregue."}`)));
+    if (!r.entregue_em) select.append(el("option", { value: r.id }, `Remessa ${r.id} (${plural(r.lotes, "lote", "lotes")})`));
+  }
+  if (!select.options.length) select.append(el("option", { value: "" }, "Nenhuma remessa aguardando entrega"));
+  $("b-entrega").disabled = !select.value || ocupado();
+}
+
+function desenharCabecalho() {
+  const imp = estado.importacao;
+  $("sub").textContent = imp
+    ? `Contratos importados em ${data(imp.data)} (${imp.dias === 0 ? "hoje" : "há " + plural(imp.dias, "dia", "dias")}) de ${imp.arquivo}`
+    : "Nenhuma importação de contratos ainda";
+  const aviso = $("aviso-importacao");
+  if (!imp) { aviso.textContent = "Faltam os contratos. No terminal, rode: pref-scraper titularidade importar"; aviso.hidden = false; }
+  else if (imp.dias > estado.limite_dias_dados_antigos) {
+    aviso.textContent = `Os contratos foram importados há ${imp.dias} dias. Importe de novo antes de gerar remessas.`; aviso.hidden = false;
+  } else aviso.hidden = true;
+}
+
+const NOMES = { verificar: "Verificação no portal", gerar: "Geração da remessa" };
+function ocupado() { return estado && estado.tarefa.situacao === "rodando"; }
+function desenharTarefa() {
+  const t = estado.tarefa, caixa = $("andamento");
+  caixa.hidden = t.situacao === "ocioso";
+  for (const id of ["b-verificar", "b-gerar"]) $(id).disabled = ocupado();
+  $("b-entrega").disabled = ocupado() || !$("r-remessa").value;
+  if (t.situacao === "ocioso") return;
+  const barra = $("barra"), cheia = t.total > 0;
+  barra.classList.toggle("indeterminada", t.situacao === "rodando" && !cheia);
+  barra.firstElementChild.style.width = t.situacao === "rodando" && !cheia ? "" : `${cheia ? Math.min(100, (t.feitos / t.total) * 100) : 100}%`;
+  const nome = NOMES[t.nome] || t.nome;
+  let texto = "";
+  if (t.situacao === "rodando") texto = `${nome} em andamento${cheia ? `: ${t.feitos} de ${t.total}` : "…"}`;
+  else if (t.situacao === "erro") texto = `${nome} parou: ${t.erro}`;
+  else texto = resumoResultado(t);
+  $("andamento-texto").textContent = texto;
+  const ul = $("mensagens");
+  ul.replaceChildren(...t.mensagens.map((m) => el("li", { class: m.tipo }, m.texto)));
+  ul.scrollTop = ul.scrollHeight;
+}
+function resumoResultado(t) {
+  const r = t.resultado || {};
+  if (t.nome === "verificar") {
+    return `Verificação concluída: ${plural(r.ok, "lote consultado", "lotes consultados")}, ${plural(r.erros, "falha", "falhas")}` +
+      (r.ja_feitos ? `, ${r.ja_feitos} já feitos hoje` : "") + (r.restantes ? `, ${r.restantes} ainda por fazer` : "") + ".";
+  }
+  if (r.remessa == null) return "Nenhum lote apto: nada foi gerado. Verifique no portal antes.";
+  const fora = (r.excluidos || []).length + (r.erros || []).length + (r.em_remessa || []).length;
+  return `Remessa ${r.remessa} gerada com ${plural(r.incluidos.length, "lote", "lotes")}` + (fora ? `; ${plural(fora, "lote ficou", "lotes ficaram")} de fora.` : ".");
+}
+
+function desenhar() {
+  desenharCabecalho(); desenharRegua(); desenharTabela(); desenharRemessas(); desenharTarefa();
+  $("baixar").href = `/api/relatorio.xlsx?t=${encodeURIComponent(TOKEN)}`;
+}
+
+/* ---------- dados e ações ---------- */
+async function atualizar() {
+  try {
+    const anterior = estado && estado.tarefa;
+    estado = await api("/api/estado");
+    mostrarErro("");
+    desenhar();
+    const t = estado.tarefa;
+    if (anterior && anterior.situacao === "rodando" && t.situacao !== "rodando") $("andamento-texto").focus?.();
+  } catch (e) {
+    mostrarErro(e.status === 403 ? "Acesso negado. Abra o painel pelo endereço que o comando 'titularidade painel' mostrou no terminal." : `Não foi possível atualizar: ${e.message}`);
+  }
+  agendar();
+}
+function agendar() {
+  clearTimeout(temporizador);
+  const rapido = estado && estado.tarefa.situacao === "rodando";
+  temporizador = setTimeout(atualizar, rapido ? 1500 : 15000);
+}
+async function acao(caminho, corpo) {
+  try {
+    mostrarErro("");
+    const r = await api(caminho, { method: "POST", body: JSON.stringify(corpo || {}) });
+    await atualizar();
+    return r;
+  } catch (e) { mostrarErro(e.message); return null; }
+}
+function confirmar(titulo, texto) {
+  return new Promise((resolver) => {
+    const d = $("dialogo");
+    $("dialogo-t").textContent = titulo; $("dialogo-texto").textContent = texto;
+    const fim = (v) => { d.close(); resolver(v); };
+    $("d-confirmar").onclick = () => fim(true);
+    $("d-cancelar").onclick = () => fim(false);
+    d.oncancel = () => resolver(false);
+    d.showModal();
+  });
+}
+
+$("b-verificar").addEventListener("click", () => {
+  const v = $("limite").value.trim();
+  acao("/api/verificar", v ? { limite: Number(v) } : {});
+});
+$("b-gerar").addEventListener("click", async () => {
+  const imp = estado.importacao;
+  let aceitar = false;
+  if (imp && imp.dias > estado.limite_dias_dados_antigos) {
+    aceitar = await confirmar("Gerar com contratos antigos?", `Os contratos foram importados há ${imp.dias} dias. Se algum cliente mudou desde então, o requerimento sairá com dados desatualizados.`);
+    if (!aceitar) return;
+  }
+  acao("/api/gerar", { aceitar_dados_antigos: aceitar });
+});
+$("b-entrega").addEventListener("click", async () => {
+  const remessa = Number($("r-remessa").value), dia = $("r-data").value;
+  if (!dia) { mostrarErro("Informe a data da entrega."); return; }
+  const r = await acao("/api/enviado", { remessa, data: dia, exceto: $("r-exceto").value });
+  if (r) {
+    $("r-exceto").value = "";
+    mostrarErro(r.avisos.join(" "));
+    if (r.avisos.length) $("aviso-erro").classList.add("aviso");
+  }
+});
+$("atualizar").addEventListener("click", atualizar);
+$("busca").addEventListener("input", () => estado && desenharTabela());
+$("r-remessa").addEventListener("change", () => estado && desenharTarefa());
+document.addEventListener("visibilitychange", () => { if (!document.hidden) atualizar(); });
+$("r-data").valueAsDate = new Date();
+atualizar();
+</script>
+</body>
+</html>

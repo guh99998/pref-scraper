@@ -235,7 +235,10 @@ class Manipulador(BaseHTTPRequestHandler):
         if not self._autorizado(consulta):
             return self._erro(403, "Acesso negado.")
         if url.path == "/":
-            csp = "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'"
+            csp = (
+                "default-src 'self'; img-src data:; style-src 'unsafe-inline'; "
+                "script-src 'unsafe-inline'; base-uri 'none'"
+            )
             return self._responder(
                 200, PAGINA.read_bytes(), "text/html; charset=utf-8", {"Content-Security-Policy": csp}
             )

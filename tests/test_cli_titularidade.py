@@ -408,3 +408,67 @@ def test_pasta_temporaria_do_gerar_e_removida_ao_final(tmp_path, base_arg, confi
     preparar_apto(tmp_path, base_arg, config_arg)
     rodar("gerar", "--pasta", str(tmp_path / "r"), *base_arg, *config_arg)
     assert not portal["pasta"].exists()
+
+
+# --- painel ------------------------------------------------------------------------------------------
+
+
+class ServidorFalso:
+    def __init__(self, porta):
+        self.server_address = ("127.0.0.1", porta)
+        self.fechado = False
+
+    def serve_forever(self):
+        raise KeyboardInterrupt
+
+    def server_close(self):
+        self.fechado = True
+
+
+@pytest.fixture
+def servidor_falso(monkeypatch):
+    registro = {"abertos": [], "servidores": []}
+
+    def criar(painel, porta):
+        registro["painel"] = painel
+        registro["servidores"].append(ServidorFalso(porta))
+        return registro["servidores"][-1]
+
+    monkeypatch.setattr(cli_titularidade, "criar_servidor", criar)
+    monkeypatch.setattr(cli_titularidade.webbrowser, "open", lambda url: registro["abertos"].append(url))
+    return registro
+
+
+def test_painel_mostra_endereco_com_token_e_abre_o_navegador(tmp_path, base_arg, config_arg, servidor_falso):
+    r = rodar("painel", "--porta", "8123", *base_arg, *config_arg)
+    assert r.exit_code == 0, r.output
+    (url,) = servidor_falso["abertos"]
+    assert url.startswith("http://127.0.0.1:8123/?t=") and len(url.split("?t=")[1]) >= 20
+    assert url in r.output.replace("\n", "")
+    assert servidor_falso["servidores"][0].fechado
+
+
+def test_painel_sem_abrir_nao_chama_o_navegador(tmp_path, base_arg, config_arg, servidor_falso):
+    rodar("painel", "--sem-abrir", *base_arg, *config_arg)
+    assert servidor_falso["abertos"] == []
+
+
+def test_painel_recebe_a_base_e_a_empresa(tmp_path, base_arg, config_arg, servidor_falso):
+    rodar("painel", "--sem-abrir", *base_arg, *config_arg)
+    painel = servidor_falso["painel"]
+    assert painel.caminho_base == tmp_path / "pasta" / "t.db"
+    assert painel.empresa.razao_social == "Empresa Exemplo Ltda" and len(painel.token) >= 20
+
+
+def test_painel_com_porta_ocupada_e_uso_incorreto(tmp_path, base_arg, config_arg, monkeypatch):
+    def ocupada(painel, porta):
+        raise OSError("porta em uso")
+
+    monkeypatch.setattr(cli_titularidade, "criar_servidor", ocupada)
+    r = rodar("painel", "--porta", "8123", *base_arg, *config_arg)
+    assert r.exit_code == 2 and "--porta" in r.output
+
+
+def test_painel_sem_configuracao_e_uso_incorreto(tmp_path, base_arg, servidor_falso):
+    r = rodar("painel", "--sem-abrir", *base_arg, "--config", str(tmp_path / "nao.toml"))
+    assert r.exit_code == 2 and "exemplo" in r.output
