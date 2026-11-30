@@ -1,0 +1,120 @@
+"""Carga inicial: cadastro (lote, inscrição, matrícula) e planilha de controle (envios, observações)."""
+
+from dataclasses import dataclass, field
+from datetime import date, datetime
+from pathlib import Path
+
+import pandas as pd
+
+from pref_scraper.planilha import PlanilhaError
+from pref_scraper.titularidade.base import Base, LoteCadastro
+from pref_scraper.titularidade.importacao import Divergencia, _texto
+from pref_scraper.titularidade.lotes import completar_inscricao
+
+
+@dataclass
+class ResultadoMigracao:
+    lotes: int = 0
+    concluidos: int = 0
+    envios_pendentes: int = 0
+    envios_concluidos: int = 0
+    remessas: int = 0
+    divergencias: list[Divergencia] = field(default_factory=list)
+
+
+def _aba(arquivo: Path, aba: str, colunas: list[str]) -> pd.DataFrame:
+    if not arquivo.exists():
+        raise PlanilhaError(f"Arquivo não encontrado: {arquivo}")
+    try:
+        df = pd.read_excel(arquivo, sheet_name=aba, dtype=object)
+    except ValueError as e:
+        raise PlanilhaError(f"Aba '{aba}' não encontrada em {arquivo.name}") from e
+    except Exception as e:
+        raise PlanilhaError(f"Não foi possível ler a planilha {arquivo.name}: {e}") from e
+    df.columns = [str(c).strip() for c in df.columns]
+    # o nome da coluna pode vir com acento estragado; compara só o começo ("Obs:", "Enviado Prefeitura")
+    achadas = {}
+    for alvo in colunas:
+        achada = next((c for c in df.columns if c.lower().startswith(alvo.lower())), None)
+        if achada is None:
+            disponiveis = ", ".join(df.columns)
+            raise PlanilhaError(f"Coluna '{alvo}' não encontrada na aba '{aba}'. Colunas: {disponiveis}")
+        achadas[achada] = alvo
+    return df.rename(columns=achadas)
+
+
+def _data(valor) -> date | None:
+    if _texto(valor) == "":
+        return None
+    if isinstance(valor, datetime | pd.Timestamp):
+        return valor.date()
+    if isinstance(valor, date):
+        return valor
+    try:
+        return pd.to_datetime(str(valor).strip(), dayfirst=True).date()
+    except (ValueError, TypeError) as e:
+        raise PlanilhaError(f"Data de envio inválida: {valor!r}") from e
+
+
+def migrar(
+    base: Base, arquivo_cadastro, arquivo_controle, empreendimento: str, agora: datetime
+) -> ResultadoMigracao:
+    if base.tem_remessas() or base.lotes():
+        raise PlanilhaError("A migração já foi feita nesta base (há lotes ou remessas); roda uma única vez.")
+
+    cadastro = _aba(Path(arquivo_cadastro), "Dados", ["Lote", "Inscrição", "Matricula"])
+    pendentes = _aba(Path(arquivo_controle), "Pendentes", ["Lote", "Numero", "Enviado Prefeitura", "Obs:"])
+    concluidos = _aba(Path(arquivo_controle), "Concluidos", ["Lote", "Numero", "Enviado Prefeitura"])
+
+    resultado = ResultadoMigracao()
+    lotes: dict[str, LoteCadastro] = {}
+    for _, r in cadastro.iterrows():
+        codigo = _texto(r["Lote"])
+        if codigo:
+            lotes[codigo] = LoteCadastro(
+                completar_inscricao(_texto(r["Inscrição"])), empreendimento, codigo, _texto(r["Matricula"])
+            )
+
+    envios: dict[date, list[str]] = {}  # data -> inscrições
+    for df, concluido in ((pendentes, False), (concluidos, True)):
+        for _, r in df.iterrows():
+            codigo = _texto(r["Lote"])
+            if not codigo:
+                continue
+            inscricao_controle = completar_inscricao(_texto(r["Numero"]))
+            obs = _texto(r["Obs:"]) if "Obs:" in df.columns else ""
+            if codigo not in lotes:
+                lotes[codigo] = LoteCadastro(inscricao_controle, empreendimento, codigo)
+                resultado.divergencias.append(
+                    Divergencia("lote fora do cadastro", codigo, "só existe na planilha de controle")
+                )
+            elif lotes[codigo].inscricao != inscricao_controle:
+                detalhe = "cadastro e planilha de controle diferem; vale o cadastro"
+                resultado.divergencias.append(Divergencia("inscrição divergente", codigo, detalhe))
+            if obs:
+                lotes[codigo] = LoteCadastro(
+                    lotes[codigo].inscricao, empreendimento, codigo, lotes[codigo].matricula, obs
+                )
+            if concluido:
+                resultado.concluidos += 1
+            data = _data(r["Enviado Prefeitura"])
+            if data:
+                envios.setdefault(data, []).append(lotes[codigo].inscricao)
+                if concluido:
+                    resultado.envios_concluidos += 1
+                else:
+                    resultado.envios_pendentes += 1
+            elif concluido:
+                resultado.divergencias.append(Divergencia("concluído sem data de envio", codigo, ""))
+
+    base.salvar_lotes(list(lotes.values()))
+    for data in sorted(envios):
+        remessa = base.criar_remessa(datetime.combine(data, datetime.min.time()))
+        for inscricao in envios[data]:
+            base.registrar_requerimento(remessa, inscricao, {"origem": "migração"})
+        base.registrar_entrega(remessa, data)
+        resultado.remessas += 1
+
+    resultado.lotes = len(lotes)
+    resultado.divergencias.sort(key=lambda d: (d.tipo, d.lote))
+    return resultado

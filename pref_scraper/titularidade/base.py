@@ -148,6 +148,9 @@ class Base:
         )
         return [LoteCadastro(*r) for r in linhas]
 
+    def tem_remessas(self) -> bool:
+        return self._con.execute("SELECT COUNT(*) FROM remessa").fetchone()[0] > 0
+
     def definir_observacao(self, inscricao: str, texto: str):
         with self._con:
             self._con.execute("UPDATE lote SET observacao = ? WHERE inscricao = ?", (texto, inscricao))
