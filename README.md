@@ -150,6 +150,25 @@ Aceita as mesmas opções de `lote` (menos o CSV) e as de seleção de documento
 
 ---
 
+### `titularidade`: troca de titularidade do IPTU
+
+Controla a transferência do IPTU dos lotes vendidos para os clientes (spec `docs/specs/002-titularidade-iptu.md`).
+Os dados ficam em um SQLite local (padrão: `Documentos/pref-scraper/titularidade.db`, ou `--base`), **fora do repositório**.
+Os dados da empresa vão em `Documentos/pref-scraper/titularidade.toml` (modelo: `config/titularidade.exemplo.toml`).
+
+```bash
+pref-scraper titularidade migrar --cadastro "Requerimento.xlsx" --controle "IPTU titularidade.xlsx"  # uma única vez
+pref-scraper titularidade importar --arquivo "Requerimento.xlsx" [--parceiros "parceiros.xlsx"]       # contratos e parceiros
+pref-scraper titularidade verificar [--limite 5]       # consulta o portal; retoma de onde parou no mesmo dia
+pref-scraper titularidade gerar                        # reconsulta os aptos e cria remessa + PDF
+pref-scraper titularidade enviado --remessa 3 --data 05/11/2026 [--exceto A01,B12]
+pref-scraper titularidade relatorio --saida controle.xlsx
+```
+
+Situações (calculadas, nunca gravadas): não verificado, concluído, revisão, sem cliente, aguardando, vencido e apto.
+`gerar` só inclui lotes aprovados em uma consulta feita na hora, porque o documento declara o imóvel sem dívidas
+"até a presente data". Se a última importação de contratos tiver mais de 7 dias, use `--aceitar-dados-antigos`.
+
 ## Modo Debug (`--visivel`)
 
 Todos os comandos aceitam `--visivel`, que abre o Chrome em primeiro plano e **o mantém aberto** ao final. Sem essa opção o Chrome roda em segundo plano e é sempre fechado.
@@ -190,6 +209,9 @@ pref-scraper/
     ├── documentos.py            # registro dos 6 documentos (puro)
     ├── models.py                # DadosImovel, InformacoesImovel
     ├── relatorio.py             # resultados.csv
+    ├── cli_comum.py             # peças compartilhadas pelas CLIs (erros, contagem, banner)
+    ├── cli_titularidade.py      # comandos `titularidade`
+    ├── titularidade/            # lotes, regras, base SQLite, importação, migração, serviço, PDF e relatório
     ├── config/selectors.py      # seletores do portal
     ├── pages/                   # Page Objects (um por tela)
     └── utils/                   # esperas, download e leitura de campos

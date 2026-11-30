@@ -8,6 +8,8 @@ informações do imóvel, situação de débitos e geração de PDFs (certidões
 - `pref_scraper/scraper_service.py` — orquestra o fluxo no portal (context manager que fecha o Chrome).
 - `pref_scraper/pages/` — Page Objects (um por tela do portal); `config/selectors.py` — seletores.
 - Lógica pura (testável sem navegador): `planilha.py`, `arquivos.py`, `debitos.py`, `documentos.py`, `models.py`.
+- `pref_scraper/titularidade/` + `cli_titularidade.py` — controle da troca de titularidade do IPTU (spec 002):
+  lógica pura (`lotes`, `regras`, `importacao`, `base`, `requerimento_pdf`, `relatorio`) e `servico.py`, que recebe o portal por parâmetro.
 - `main.py` na raiz é só um atalho para a CLI.
 
 ## Comandos
@@ -21,7 +23,8 @@ informações do imóvel, situação de débitos e geração de PDFs (certidões
 3. Commits pequenos; revisão humana de cada diff.
 
 ## Dados pessoais (regra dura)
-- Nunca versionar PDFs, planilhas ou HTML real do portal (`.gitignore` já cobre `*.pdf`, `*.xlsx`, `*.xls`).
+- Nunca versionar PDFs, planilhas, bancos ou HTML real do portal (`.gitignore` cobre `*.pdf`, `*.xlsx`, `*.xls`, `*.db`, `*.sqlite`, `*.bak`).
+- Dados reais da empresa (razão social, CNPJ, sócia) só no `titularidade.toml` local; o repositório leva só o exemplo fictício.
 - Fixtures em `tests/fixtures/portal/` devem ser **anonimizadas** (nome, CPF/CNPJ, RG, inscrição, endereço).
 - Inscrições reais só na sessão/planilha local, nunca em código, testes ou commits.
 - Tracebacks não devem exibir variáveis locais (`pretty_exceptions_show_locals=False`).
