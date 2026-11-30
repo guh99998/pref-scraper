@@ -251,7 +251,8 @@ def gerar(
     for lote, c in r.excluidos:
         ui.resultado("-", lote.inscricao, lote.lote, f"{c.situacao.value} na reconsulta; fora do PDF")
     if r.remessa is None:
-        ui.aviso("*", "Nenhum lote apto: nada foi gerado. Rode 'titularidade verificar' antes, para atualizar as situações.")
+        ui.aviso("*", "Nenhum lote apto: nada foi gerado.")
+        ui.aviso("*", "Rode 'titularidade verificar' antes, para atualizar as situações.")
     else:
         ui.aviso("*", f"Remessa {r.remessa} com {plural(len(r.incluidos), 'lote', 'lotes')}: {r.pdf}")
         ui.aviso("*", f"Ao entregar, rode: titularidade enviado --remessa {r.remessa} --data dd/mm/aaaa")
