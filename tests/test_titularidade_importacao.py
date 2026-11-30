@@ -213,3 +213,23 @@ def test_parceiro_ausente_em_parceiros_indica_aba_desatualizada(tmp_path, base):
     d = [x for x in comparar(base, p) if x.tipo == "parceiro ausente"]
     assert {x.lote for x in d} == {"A01", "A02"}
     assert "Parceiros" in d[0].detalhe and "999" in d[0].detalhe
+
+
+def test_parceiros_de_outro_arquivo_com_rg_ie_e_aba_unica(tmp_path):
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Sheet1"
+    cab = [c if c != "RG" else "RG/IE" for c in CAB_PARCEIROS] + ["Status"]
+    ws.append(cab)
+    ws.append([*PARCEIRO[:3], "MG999", *PARCEIRO[4:], "Ativo"])
+    novo = tmp_path / "parceiros novos.xlsx"
+    wb.save(novo)
+    principal = planilha(tmp_path, [contrato()], [])  # aba Parceiros vazia: só vale o arquivo novo
+    p = ler_planilha(principal, parceiros=novo)
+    assert [x.nome for x in p.parceiros] == ["Ana Souza"] and p.parceiros[0].rg == "MG999"
+
+
+def test_parceiros_arquivo_inexistente(tmp_path):
+    principal = planilha(tmp_path, [contrato()], [PARCEIRO])
+    with pytest.raises(PlanilhaError, match="não encontrado"):
+        ler_planilha(principal, parceiros=tmp_path / "nao.xlsx")

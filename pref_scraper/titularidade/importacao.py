@@ -27,7 +27,7 @@ _COLUNAS_PARCEIROS = {
     "Código": ["codigo"],
     "Nome/Razão social do parceiro": ["nome razao social do parceiro"],
     "CPF/CNPJ": ["cpf cnpj"],
-    "RG": ["rg"],
+    "RG": ["rg ie"],
     "Telefone 1": ["telefone 1"],
     "Cidade": ["cidade"],
     "UF": ["uf"],
@@ -66,7 +66,7 @@ def _texto(valor) -> str:
     return texto[:-2] if re.fullmatch(r"\d+\.0", texto) else texto
 
 
-def _ler_aba(arquivo: Path, aba: str, colunas: dict[str, list[str]]) -> pd.DataFrame:
+def _ler_aba(arquivo: Path, aba: str | int, colunas: dict[str, list[str]]) -> pd.DataFrame:
     try:
         df = pd.read_excel(arquivo, sheet_name=aba, dtype=object)
     except ValueError as e:
@@ -110,14 +110,23 @@ def _unidade_legivel(texto: str) -> tuple[list[str], bool]:
     return lotes, legivel
 
 
-def ler_planilha(arquivo) -> PlanilhaContratos:
+def _validar_arquivo(arquivo) -> Path:
     arquivo = Path(arquivo)
     if not arquivo.exists():
         raise PlanilhaError(f"Arquivo não encontrado: {arquivo}")
     if arquivo.suffix.lower() != ".xlsx":
         raise PlanilhaError(f"Formato não suportado ({arquivo.suffix}): use um arquivo .xlsx")
+    return arquivo
 
-    df_parceiros = _ler_aba(arquivo, ABA_PARCEIROS, _COLUNAS_PARCEIROS)
+
+def ler_planilha(arquivo, parceiros=None) -> PlanilhaContratos:
+    """Contratos vêm da aba Sheet1 de `arquivo`. Parceiros vêm da aba Parceiros dele ou, se
+    `parceiros` for dado, da primeira aba desse outro arquivo (exportação mais recente)."""
+    arquivo = _validar_arquivo(arquivo)
+    if parceiros is None:
+        df_parceiros = _ler_aba(arquivo, ABA_PARCEIROS, _COLUNAS_PARCEIROS)
+    else:
+        df_parceiros = _ler_aba(_validar_arquivo(parceiros), 0, _COLUNAS_PARCEIROS)
     df_contratos = _ler_aba(arquivo, ABA_CONTRATOS, _COLUNAS_CONTRATOS)
 
     parceiros = [
