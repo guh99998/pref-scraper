@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta
+from pathlib import Path
 
 import openpyxl
 import pytest
@@ -190,8 +191,10 @@ class PortalFalso:
 def portal(monkeypatch):
     criado = {}
 
-    def fabrica(visivel):
+    def fabrica(visivel, pasta):
         criado["portal"] = PortalFalso(criado.get("falhas", ()))
+        criado["pasta"] = Path(pasta)
+        assert criado["pasta"].is_dir()  # existe enquanto o portal é usado
         return criado["portal"]
 
     monkeypatch.setattr(cli_titularidade, "criar_portal", fabrica)
@@ -393,3 +396,15 @@ def test_gerar_duas_vezes_nao_duplica_a_remessa(tmp_path, base_arg, config_arg, 
     rodar("gerar", "--pasta", str(tmp_path / "r"), *base_arg, *config_arg)
     r = rodar("gerar", "--pasta", str(tmp_path / "r"), *base_arg, *config_arg)
     assert "já na remessa 1" in r.output and not (tmp_path / "r" / "remessa-2.pdf").exists()
+
+
+def test_pasta_temporaria_do_portal_e_removida_ao_final(tmp_path, base_arg, config_arg, portal):
+    migrar_antes(tmp_path, base_arg)
+    rodar("verificar", *base_arg, *config_arg)
+    assert not portal["pasta"].exists()
+
+
+def test_pasta_temporaria_do_gerar_e_removida_ao_final(tmp_path, base_arg, config_arg, portal):
+    preparar_apto(tmp_path, base_arg, config_arg)
+    rodar("gerar", "--pasta", str(tmp_path / "r"), *base_arg, *config_arg)
+    assert not portal["pasta"].exists()

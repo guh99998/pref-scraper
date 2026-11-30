@@ -45,9 +45,13 @@ OPCAO_CONFIG = typer.Option(None, "--config", help="Arquivo .toml com os dados d
 OPCAO_VISIVEL = typer.Option(False, "--visivel", help="Abre o Chrome visível e o mantém aberto (debug)")
 
 
-def criar_portal(visivel: bool) -> ScraperService:
-    pasta = tempfile.mkdtemp(prefix="pref-scraper-")  # a verificação não baixa arquivos
+def criar_portal(visivel: bool, pasta: str) -> ScraperService:
     return ScraperService(pasta, headless=not visivel)
+
+
+def _pasta_temporaria():
+    # a verificação não baixa arquivos; com --visivel o Chrome pode segurar arquivos: não falhar ao limpar
+    return tempfile.TemporaryDirectory(prefix="pref-scraper-", ignore_cleanup_errors=True)
 
 
 def _abrir(base: Path | None) -> Base:
@@ -147,7 +151,7 @@ def verificar(
         def mostrar(lote, ok, detalhe):
             ui.resultado("+" if ok else "!", lote.inscricao, lote.lote, detalhe)
 
-        with criar_portal(visivel) as portal:
+        with _pasta_temporaria() as temporaria, criar_portal(visivel, temporaria) as portal:
             resumo = servico.verificar(portal, limite, mostrar)
         contagem.ok, contagem.falhas, contagem.ignoradas = resumo.ok, resumo.erros, resumo.ja_feitos
 
@@ -238,7 +242,7 @@ def gerar(
                 ui.resultado("!", lote.inscricao, lote.lote, detalhe)
 
         try:
-            with criar_portal(visivel) as portal:
+            with _pasta_temporaria() as temporaria, criar_portal(visivel, temporaria) as portal:
                 destino = pasta or pasta_remessas_padrao()
                 r = servico.gerar(portal, destino, hoje, aceitar_dados_antigos, mostrar)
         except DadosAntigosError as e:
