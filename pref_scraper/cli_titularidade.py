@@ -1,16 +1,21 @@
 """Comandos `pref-scraper titularidade ...`: controle da troca de titularidade do IPTU."""
 
+import collections
+import tempfile
 from datetime import datetime
 from pathlib import Path
 
 import typer
 
 from pref_scraper import ui
-from pref_scraper.cli_comum import iniciar, plural, uso_incorreto
+from pref_scraper.cli_comum import Contagem, iniciar, plural, uso_incorreto
 from pref_scraper.planilha import PlanilhaError
+from pref_scraper.scraper_service import ScraperService
 from pref_scraper.titularidade.base import Base
+from pref_scraper.titularidade.configuracao import ConfiguracaoError, carregar
 from pref_scraper.titularidade.importacao import comparar, ler_planilha
 from pref_scraper.titularidade.migracao import migrar as migrar_planilhas
+from pref_scraper.titularidade.servico import Servico
 
 app = typer.Typer(help="Troca de titularidade do IPTU dos lotes vendidos.", no_args_is_help=True)
 
@@ -24,6 +29,19 @@ def base_padrao() -> Path:
 OPCAO_BASE = typer.Option(
     None, "--base", help="Caminho do banco SQLite (padrão: Documentos\\pref-scraper\\titularidade.db)"
 )
+
+
+def config_padrao() -> Path:
+    return Path.home() / "Documents" / "pref-scraper" / "titularidade.toml"
+
+
+OPCAO_CONFIG = typer.Option(None, "--config", help="Arquivo .toml com os dados da empresa")
+OPCAO_VISIVEL = typer.Option(False, "--visivel", help="Abre o Chrome visível e o mantém aberto (debug)")
+
+
+def criar_portal(visivel: bool) -> ScraperService:
+    pasta = tempfile.mkdtemp(prefix="pref-scraper-")  # a verificação não baixa arquivos
+    return ScraperService(pasta, headless=not visivel)
 
 
 def _abrir(base: Path | None) -> Base:
@@ -97,3 +115,49 @@ def importar(
         f"{planilha.ignorados} fora das situações elegíveis; "
         f"{plural(len(divergencias), 'divergência', 'divergências')}",
     )
+
+
+@app.command("verificar")
+def verificar(
+    limite: int | None = typer.Option(None, "--limite", min=1, help="Consulta no máximo N lotes"),
+    visivel: bool = OPCAO_VISIVEL,
+    base: Path | None = OPCAO_BASE,
+    config: Path | None = OPCAO_CONFIG,
+):
+    """Consulta o portal lote a lote e grava o resultado. Retoma de onde parou no mesmo dia."""
+    iniciar("titularidade verificar", [("Limite", str(limite or "todos"))])
+    try:
+        empresa = carregar(config or config_padrao())
+    except ConfiguracaoError as e:
+        uso_incorreto(str(e))
+
+    banco = _abrir(base)
+    try:
+        if not banco.lotes():
+            uso_incorreto("A base está vazia. Rode 'titularidade migrar' antes de verificar.")
+        servico = Servico(banco, empresa.titular)
+        contagem = Contagem()
+
+        def mostrar(lote, ok, detalhe):
+            ui.resultado("+" if ok else "!", lote.inscricao, lote.lote, detalhe)
+
+        with criar_portal(visivel) as portal:
+            resumo = servico.verificar(portal, limite, mostrar)
+        contagem.ok, contagem.falhas, contagem.ignoradas = resumo.ok, resumo.erros, resumo.ja_feitos
+
+        hoje = datetime.now().date()
+        situacoes = collections.Counter(
+            servico.classificar_lote(lote, hoje).situacao.value for lote in banco.lotes()
+        )
+        for nome, total in sorted(situacoes.items()):
+            ui.aviso("*", f"{total:>4}  {nome}")
+        if resumo.restantes:
+            ui.aviso("*", f"{plural(resumo.restantes, 'restante', 'restantes')}: rode de novo para continuar")
+        dias = servico.dias_desde_importacao(hoje)
+        if dias is None:
+            ui.aviso("!", "Nenhuma importação de contratos ainda: rode 'titularidade importar'.")
+        elif dias > 0:
+            ui.aviso("*", f"Última importação de contratos há {plural(dias, 'dia', 'dias')}")
+    finally:
+        banco.fechar()
+    contagem.finalizar()

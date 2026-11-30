@@ -52,8 +52,11 @@ def _data(valor) -> date | None:
     if isinstance(valor, date):
         return valor
     try:
-        return pd.to_datetime(str(valor).strip(), dayfirst=True).date()
-    except (ValueError, TypeError) as e:
+        texto = str(valor).strip()
+        if re.match(r"^\d{4}-\d{2}-\d{2}", texto):
+            return datetime.fromisoformat(texto[:10]).date()
+        return datetime.strptime(texto, "%d/%m/%Y").date()
+    except ValueError as e:
         raise PlanilhaError(f"Data de envio inválida: {valor!r}") from e
 
 

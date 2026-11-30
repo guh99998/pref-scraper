@@ -148,3 +148,95 @@ def test_importar_com_arquivo_de_parceiros_separado(tmp_path, base_arg):
     base = Base.abrir(tmp_path / "pasta" / "t.db")
     assert base.contratos_do_lote(EMP, "A01")[0].cliente.nome == "Caio Dias"
     base.fechar()
+
+
+# --- verificar -------------------------------------------------------------------------------------
+
+from pref_scraper import cli_titularidade  # noqa: E402
+from pref_scraper.models import InformacoesImovel  # noqa: E402
+
+CONFIG = """[empresa]
+razao_social = "Empresa Exemplo Ltda"
+cnpj = "11.222.333/0001-81"
+endereco = "Rua Exemplo, 100"
+cidade = "Monte Sião"
+representante = "Maria Exemplo"
+"""
+
+
+class PortalFalso:
+    def __init__(self, falhas=()):
+        self.falhas = set(falhas)
+        self.fechado = False
+        self.consultadas = []
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.fechado = True
+
+    def obter_informacoes(self, inscricao):
+        self.consultadas.append(inscricao)
+        if inscricao in self.falhas:
+            raise RuntimeError("portal fora do ar")
+        return InformacoesImovel("1", "1", "EMPRESA EXEMPLO LTDA", False, "11.222.333/0001-81")
+
+
+@pytest.fixture
+def portal(monkeypatch):
+    criado = {}
+
+    def fabrica(visivel):
+        criado["portal"] = PortalFalso(criado.get("falhas", ()))
+        return criado["portal"]
+
+    monkeypatch.setattr(cli_titularidade, "criar_portal", fabrica)
+    return criado
+
+
+@pytest.fixture
+def config_arg(tmp_path):
+    f = tmp_path / "titularidade.toml"
+    f.write_text(CONFIG, encoding="utf-8")
+    return ["--config", str(f)]
+
+
+def test_verificar_consulta_registra_e_fecha_o_portal(tmp_path, base_arg, config_arg, portal):
+    migrar_antes(tmp_path, base_arg)
+    r = rodar("verificar", *base_arg, *config_arg)
+    assert r.exit_code == 0, r.output
+    assert len(portal["portal"].consultadas) == 2 and portal["portal"].fechado
+    assert "2 ok" in r.output
+
+
+def test_verificar_com_erro_em_um_lote_sai_com_1_e_continua(tmp_path, base_arg, config_arg, portal):
+    portal["falhas"] = {"0001000000000011"}
+    migrar_antes(tmp_path, base_arg)
+    r = rodar("verificar", *base_arg, *config_arg)
+    assert r.exit_code == 1
+    assert "portal fora do ar" in r.output and "1 falha" in r.output
+
+
+def test_verificar_limite(tmp_path, base_arg, config_arg, portal):
+    migrar_antes(tmp_path, base_arg)
+    r = rodar("verificar", "--limite", "1", *base_arg, *config_arg)
+    assert r.exit_code == 0 and len(portal["portal"].consultadas) == 1
+    assert "1 restante" in r.output
+
+
+def test_verificar_sem_base_migrada_e_uso_incorreto(tmp_path, base_arg, config_arg, portal):
+    r = rodar("verificar", *base_arg, *config_arg)
+    assert r.exit_code == 2 and "migrar" in r.output
+
+
+def test_verificar_sem_configuracao_e_uso_incorreto(tmp_path, base_arg, portal):
+    migrar_antes(tmp_path, base_arg)
+    r = rodar("verificar", *base_arg, "--config", str(tmp_path / "nao.toml"))
+    assert r.exit_code == 2 and "exemplo" in r.output
+
+
+def test_verificar_mostra_resumo_por_situacao(tmp_path, base_arg, config_arg, portal):
+    migrar_antes(tmp_path, base_arg)
+    r = rodar("verificar", *base_arg, *config_arg)
+    assert "sem cliente" in r.output  # lotes da empresa, sem contrato importado

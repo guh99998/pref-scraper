@@ -159,3 +159,10 @@ def test_lote_combinado_sem_cadastro_nao_inventa_inscricao(tmp_path, base):
     r = migrar(base, cad, ctl, EMP, AGORA)
     assert {item.lote for item in base.lotes()} == {"A03"}
     assert "lote combinado sem cadastro" in {d.tipo for d in r.divergencias}
+
+
+@pytest.mark.parametrize("texto", ["2026-09-17", "17/09/2026", "2026-09-17 00:00:00"])
+def test_data_de_envio_em_texto_nos_formatos_comuns(tmp_path, base, texto):
+    cad, ctl = preparar(tmp_path, [["A01", NUM["A01"], "x", None, "x", texto, None]], [])
+    migrar(base, cad, ctl, EMP, AGORA)
+    assert base.envio_do_lote(INS["A01"]).data == date(2026, 9, 17)

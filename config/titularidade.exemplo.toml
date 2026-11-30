@@ -1,0 +1,8 @@
+# Copie para %USERPROFILE%\Documents\pref-scraper\titularidade.toml e preencha com os dados reais.
+# Este arquivo é só um exemplo FICTÍCIO; os dados reais nunca entram no repositório.
+[empresa]
+razao_social = "Empresa Exemplo Ltda"
+cnpj = "11.222.333/0001-81"
+endereco = "Rua Exemplo, 100 - Centro - Monte Sião/MG"
+cidade = "Monte Sião"
+representante = "Maria Exemplo"
