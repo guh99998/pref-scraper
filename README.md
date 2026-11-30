@@ -154,7 +154,8 @@ Aceita as mesmas opções de `lote` (menos o CSV) e as de seleção de documento
 
 Controla a transferência do IPTU dos lotes vendidos para os clientes (spec `docs/specs/002-titularidade-iptu.md`).
 Os dados ficam em um SQLite local (padrão: `Documentos/pref-scraper/titularidade.db`, ou `--base`), **fora do repositório**.
-Os dados da empresa vão em `Documentos/pref-scraper/titularidade.toml` (modelo: `config/titularidade.exemplo.toml`).
+A pasta é a Documentos real do Windows (inclusive no OneDrive); `PREF_SCRAPER_PASTA` troca o local.
+Os dados da empresa vão em `<pasta>/titularidade.toml` (modelo: `config/titularidade.exemplo.toml`).
 
 ```bash
 pref-scraper titularidade migrar --cadastro "Requerimento.xlsx" --controle "IPTU titularidade.xlsx"  # uma única vez

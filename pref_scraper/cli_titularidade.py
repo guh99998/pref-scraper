@@ -12,6 +12,7 @@ from pref_scraper.cli_comum import Contagem, iniciar, plural, uso_incorreto
 from pref_scraper.planilha import PlanilhaError
 from pref_scraper.scraper_service import ScraperService
 from pref_scraper.titularidade.base import Base
+from pref_scraper.titularidade.caminhos import base_padrao, config_padrao, remessas_padrao
 from pref_scraper.titularidade.configuracao import ConfiguracaoError, carregar
 from pref_scraper.titularidade.importacao import comparar, ler_planilha
 from pref_scraper.titularidade.migracao import migrar as migrar_planilhas
@@ -28,17 +29,9 @@ app = typer.Typer(help="Troca de titularidade do IPTU dos lotes vendidos.", no_a
 EMPREENDIMENTO_PADRAO = "Jardim dos Lagos"
 
 
-def base_padrao() -> Path:
-    return Path.home() / "Documents" / "pref-scraper" / "titularidade.db"
-
-
 OPCAO_BASE = typer.Option(
     None, "--base", help="Caminho do banco SQLite (padrão: Documentos/pref-scraper/titularidade.db)"
 )
-
-
-def config_padrao() -> Path:
-    return Path.home() / "Documents" / "pref-scraper" / "titularidade.toml"
 
 
 OPCAO_CONFIG = typer.Option(None, "--config", help="Arquivo .toml com os dados da empresa")
@@ -207,10 +200,6 @@ def relatorio(
         ui.aviso("*", f"Contratos importados há {plural(dias, 'dia', 'dias')}")
 
 
-def pasta_remessas_padrao() -> Path:
-    return Path.home() / "Documents" / "pref-scraper" / "remessas"
-
-
 @app.command("gerar")
 def gerar(
     pasta: Path | None = typer.Option(
@@ -224,7 +213,7 @@ def gerar(
     config: Path | None = OPCAO_CONFIG,
 ):
     """Reconsulta os aptos no portal e cria a remessa com o PDF (uma página por lote)."""
-    iniciar("titularidade gerar", [("Pasta", str(pasta or pasta_remessas_padrao()))])
+    iniciar("titularidade gerar", [("Pasta", str(pasta or remessas_padrao()))])
     try:
         empresa = carregar(config or config_padrao())
     except ConfiguracaoError as e:
@@ -243,7 +232,7 @@ def gerar(
 
         try:
             with _pasta_temporaria() as temporaria, criar_portal(visivel, temporaria) as portal:
-                destino = pasta or pasta_remessas_padrao()
+                destino = pasta or remessas_padrao()
                 r = servico.gerar(portal, destino, hoje, aceitar_dados_antigos, mostrar)
         except DadosAntigosError as e:
             uso_incorreto(str(e))
